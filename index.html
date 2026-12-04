@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PalcaDOPA 〜AI爆速ゲーム発展＆脳汁3億円狂騒曲〜</title>
+  <meta name="description" content="PalcaDOPAの開発者になってAIで爆速ゲーム制作！1分・2分・指数関数通知ラッシュとBreathtakingいいね演出で3億円稼ぐドーパミン開発シミュレーター" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <!-- Full-Screen Dopamine Particle & Breathtaking God-Ray Layer -->
+  <canvas id="fx-canvas"></canvas>
+
+  <!-- ✨ B R E A T H T A K I N G ✨ Heavenly Like Overlay -->
+  <div id="breathtaking-overlay" class="breathtaking-overlay" aria-hidden="true">
+    <div class="breathtaking-heart">❤️</div>
+    <div class="breathtaking-word">BREATHTAKING</div>
+    <div id="breathtaking-quote" class="breathtaking-sub">
+      見知らぬ誰かが「❤️いいね」を押してくれた……！！全てのAPI代が報われた瞬間──
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="app-shell">
+    <!-- Top HUD Bar -->
+    <header class="hud-bar">
+      <div class="hud-brand">
+        <div id="brand-home-btn" class="brand-logo" title="工房トップへ戻る">🕹️ PalcaDOPA</div>
+        <span id="hud-rank" class="creator-rank-pill">🌱 平原の迷子ルーキー</span>
+      </div>
+
+      <div class="hud-stats">
+        <div id="hud-money-box" class="money-box">
+          <span class="money-label">所持金</span>
+          <span id="hud-money" class="money-value">¥600,000</span>
+        </div>
+        <div class="mini-stat">公開作: <strong id="hud-games">0本</strong></div>
+        <div class="mini-stat">累計❤️: <strong id="hud-likes">0</strong></div>
+      </div>
+
+      <div class="hud-actions">
+        <button id="hud-btn-upgrade" class="hud-btn highlight">🛠️ 工房強化</button>
+        <button id="hud-btn-ideas" class="hud-btn">💡 アイデア帳 (<span id="hud-idea-count">0</span>)</button>
+        <button id="hud-btn-ranking" class="hud-btn">🏆 順位表</button>
+        <button id="hud-btn-fx" class="hud-btn">⚡ 脳汁MAX</button>
+        <button id="hud-btn-mute" class="hud-btn">🔊 音ON</button>
+      </div>
+    </header>
+
+    <!-- Kairosoft-Inspired Animated PalcaDOPA Workshop Diorama -->
+    <section class="studio-diorama" aria-label="PalcaDOPA 開発工房ジオラマ">
+      <div class="diorama-zone">
+        <div class="prop-card">
+          <div class="prop-emoji">🖨️</div>
+          <div id="prop-printer-lv" class="prop-label">3Dプリンタ Lv.1</div>
+        </div>
+        <div class="prop-card">
+          <div class="prop-emoji">🎹</div>
+          <div id="prop-dtm-lv" class="prop-label">DTM卓 Lv.1</div>
+        </div>
+        <div class="prop-card">
+          <div class="prop-emoji">🖥️</div>
+          <div id="prop-gpu-lv" class="prop-label">GPU鯖 Lv.1</div>
+        </div>
+      </div>
+
+      <div class="diorama-zone">
+        <div class="dev-desk-unit">
+          <span id="dev-avatar" class="dev-avatar" title="あなた（開発者）">🧑‍💻</span>
+          <div id="diorama-ai-core" class="ai-core-orb" title="共同制作AIコア">
+            <span id="diorama-ai-icon" style="font-size:1.45rem;">⚡</span>
+            <span id="diorama-ai-name" style="font-family:var(--font-pixel); font-size:0.65rem; color:#ffe57f;">SONNET</span>
+          </div>
+        </div>
+        <div id="diorama-speech" class="speech-ticker">
+          「さて、今日はどんな神ゲーをPalcaDOPAの平原に放流しようかな…！」
+        </div>
+      </div>
+
+      <div id="cartridge-box" class="cartridge-target">
+        <div id="cartridge-label" style="font-size:0.7rem; color:#c4bfe6; font-weight:800;">待機中カートリッジ</div>
+        <div id="cartridge-score" class="cartridge-score-num">0</div>
+      </div>
+    </section>
+
+    <!-- Dynamic Interactive Game Stage -->
+    <main id="stage-panel" class="stage-panel"></main>
+  </div>
+
+  <!-- Modal Backdrop (Upgrades / Idea Book / Ranking) -->
+  <div id="modal-backdrop" class="modal-backdrop">
+    <div id="modal-content" class="modal-card"></div>
+  </div>
+
+  <!-- Scripts (Classic script tags so file://, GitHub Pages, and Palcade iframe all work 100%!) -->
+  <script src="./js/data.js"></script>
+  <script src="./js/audio.js"></script>
+  <script src="./js/fx.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
