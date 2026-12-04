@@ -1,15 +1,18 @@
 /* ==========================================================================
-   PalcaDOPA Main Game Engine (app.js)
-   State Machine: Home -> Plan (3 Routes) -> Kairosoft AI Dev & Polish ->
-   PalcaDOPA Live Exponential Frenzy + Breathtaking Likes -> 3億円 Payout!
+   PalcaDOPA 3D Main Game Engine (app.js)
+   Integrates:
+   - Auto-Scavenger-inspired Three.js 3D Diorama World (world3d.js)
+   - Virus-Infected PC Popup Cascades, Glitches & Pachinko Cut-ins (fx.js)
+   - Default-OFF "Complaint-Grade" Loud Pachinko/Rave Synth (audio.js)
+   - Hands-free Automated Demo Playthrough ("一旦デモプレイをみせてくれよ" ready!)
    ========================================================================== */
 (function () {
   const SAVE_KEY = 'palcadopa_save_v1';
   const Data = window.PalcaData;
   const Audio = window.DopaAudio;
   const FX = window.DopaFX;
+  const World3D = window.DopaWorld3D;
 
-  // Format Japanese Yen in crisp Kairosoft/Arcade style (e.g. ¥3億1,840万 / ¥500,000)
   function formatYen(n) {
     const neg = n < 0;
     const abs = Math.floor(Math.abs(n));
@@ -42,13 +45,13 @@
       .replace(/"/g, '&quot;');
   }
 
-  // Persistent Game State
   const state = {
-    money: 600000, // 初期AI補助金 60万円！
+    money: 600000,
     totalEarned: 0,
     totalLikes: 0,
     gamesMade: 0,
     speed2x: false,
+    demoActive: false,
     upgrades: {
       upg_printer: 0,
       upg_dtm: 0,
@@ -56,18 +59,16 @@
       upg_billboard: 0,
       upg_vc_pipe: 0
     },
-    history: [], // Released games archive (Idea Book + Self-MOD pool!)
+    history: [],
     discoveredPairs: {},
 
-    // Current Active Screen: 'home' | 'plan' | 'dev' | 'live' | 'payout'
     phase: 'home',
 
-    // Planning Wizard Draft
     plan: {
-      route: 'original', // 'original' | 'ripoff' | 'mod'
-      genreId: 'survivor',
+      route: 'original',
+      genreId: 'deck',
       synergyId: 'sushi_lane',
-      ripoffType: 'famous', // 'famous' | 'minor'
+      ripoffType: 'famous',
       targetId: 'famous_watermelon',
       modBaseId: 'base_red_btn',
       modPackId: 'mod_speed5x',
@@ -77,16 +78,75 @@
       aiId: 'ai_sonnet'
     },
 
-    // Active Development Build State
     dev: null,
-    // Active Live Release State
     live: null,
-    // Active Payout State
     payout: null
   };
 
   let activeInterval = null;
   let breathtakingHideTimer = null;
+  let demoTimers = [];
+
+  function scheduleDemo(fn, delayMs) {
+    const id = setTimeout(() => {
+      if (state.demoActive) fn();
+    }, delayMs);
+    demoTimers.push(id);
+  }
+
+  function clearDemoTimers() {
+    demoTimers.forEach((t) => clearTimeout(t));
+    demoTimers = [];
+  }
+
+  function stopDemoMode() {
+    state.demoActive = false;
+    clearDemoTimers();
+    const pill = document.getElementById('demo-banner-pill');
+    if (pill) pill.classList.remove('active');
+  }
+
+  // Hands-Free Full Cycle Demo Showcase!
+  function startDemoMode() {
+    stopDemoMode();
+    state.demoActive = true;
+    const pill = document.getElementById('demo-banner-pill');
+    if (pill) pill.classList.add('active');
+
+    FX.slamCutin('🎬 全自動デモプレイ開始!!');
+    FX.spawnBurst(window.innerWidth * 0.5, window.innerHeight * 0.5, 45);
+
+    // Step 1: Open Planning Wizard
+    goPlan();
+    state.plan.route = 'original';
+    state.plan.genreId = 'deck';
+    state.plan.synergyId = 'sushi_lane';
+    state.plan.freePrompt = '';
+    state.plan.titleEdited = false;
+    state.plan.aiId = state.money >= 120000 ? 'ai_sonnet' : 'ai_nano';
+    renderPlanView();
+
+    // Step 2: Switch Synergy & type hilarious meaningless prompt!
+    scheduleDemo(() => {
+      state.plan.genreId = 'survivor';
+      state.plan.synergyId = 'ten_sec_life';
+      state.plan.titleEdited = false;
+      renderPlanView();
+      FX.spawnFloatingText(window.innerWidth * 0.5, window.innerHeight * 0.35, '👑 神シナジー選択!!', '#ffd60a', 1.3);
+    }, 1400);
+
+    scheduleDemo(() => {
+      state.plan.freePrompt = '神ゲーにして！！バグゼロで脳汁10000倍でよろしく！！（長文ポエム）';
+      const ta = document.getElementById('free-prompt-input');
+      if (ta) ta.value = state.plan.freePrompt;
+      FX.spawnFloatingText(window.innerWidth * 0.5, window.innerHeight * 0.5, '💬 自由記載ポエム入力！(効果0%)', '#ff70a6', 1.25);
+    }, 2700);
+
+    // Step 3: Launch AI Coding Sprint!
+    scheduleDemo(() => {
+      startDevelopmentPhase();
+    }, 4000);
+  }
 
   function loadSave() {
     try {
@@ -156,24 +216,19 @@
     return pitch;
   }
 
-  // Upgrade Multiplier Helpers
-  function getInitialScoreMult() {
-    return 1 + state.upgrades.upg_printer * 0.35;
-  }
-  function getPolishDiscount() {
-    return Math.pow(0.86, state.upgrades.upg_gpu);
-  }
-  function getCritBonus() {
-    return state.upgrades.upg_gpu * 0.04;
-  }
-  function getViralExpBoost() {
-    return 1 + state.upgrades.upg_dtm * 0.25 + state.upgrades.upg_billboard * 0.2;
-  }
-  function getRevenueMult() {
-    return (1 + state.upgrades.upg_billboard * 0.45) * (1 + state.upgrades.upg_vc_pipe * 0.55);
+  function getInitialScoreMult() { return 1 + state.upgrades.upg_printer * 0.35; }
+  function getPolishDiscount()   { return Math.pow(0.86, state.upgrades.upg_gpu); }
+  function getCritBonus()        { return state.upgrades.upg_gpu * 0.04; }
+  function getViralExpBoost()    { return 1 + state.upgrades.upg_dtm * 0.25 + state.upgrades.upg_billboard * 0.2; }
+  function getRevenueMult()      { return (1 + state.upgrades.upg_billboard * 0.45) * (1 + state.upgrades.upg_vc_pipe * 0.55); }
+
+  function setFeverMarquee(active) {
+    const top = document.getElementById('fever-marquee-top');
+    const bot = document.getElementById('fever-marquee-bottom');
+    if (top) top.classList.toggle('active', !!active && !FX.reduced);
+    if (bot) bot.classList.toggle('active', !!active && !FX.reduced);
   }
 
-  // Update Top HUD & Studio Diorama
   function updateHUD() {
     const moneyBox = document.getElementById('hud-money-box');
     const moneyVal = document.getElementById('hud-money');
@@ -188,38 +243,23 @@
     if (gamesEl) gamesEl.textContent = `${state.gamesMade}本`;
     if (likesEl) likesEl.textContent = formatCompact(state.totalLikes);
     if (ideaCountEl) ideaCountEl.textContent = state.history.length;
-
-    // Update Diorama AI Orb & Props
-    const aiModel = Data.AI_MODELS.find((a) => a.id === state.plan.aiId) || Data.AI_MODELS[1];
-    const aiIconEl = document.getElementById('diorama-ai-icon');
-    const aiNameEl = document.getElementById('diorama-ai-name');
-    if (aiIconEl) aiIconEl.textContent = aiModel.icon;
-    if (aiNameEl) aiNameEl.textContent = aiModel.id.replace('ai_', '').toUpperCase();
-
-    const printerLvEl = document.getElementById('prop-printer-lv');
-    const dtmLvEl = document.getElementById('prop-dtm-lv');
-    const gpuLvEl = document.getElementById('prop-gpu-lv');
-    if (printerLvEl) printerLvEl.textContent = `3Dプリンタ Lv.${state.upgrades.upg_printer + 1}`;
-    if (dtmLvEl) dtmLvEl.textContent = `DTM卓 Lv.${state.upgrades.upg_dtm + 1}`;
-    if (gpuLvEl) gpuLvEl.textContent = `GPU鯖 Lv.${state.upgrades.upg_gpu + 1}`;
   }
 
   function setSpeech(text) {
     const el = document.getElementById('diorama-speech');
-    if (el) el.textContent = text;
+    if (el) el.textContent = `🧑‍💻 ${text}`;
   }
 
-  function setCartridgeScore(score, label = '開発中スコア') {
+  function setCartridgeScore(score, label = 'ヤード山積みスコア') {
     const sEl = document.getElementById('cartridge-score');
     const lEl = document.getElementById('cartridge-label');
-    const box = document.getElementById('cartridge-box');
     if (sEl) sEl.textContent = Math.floor(score).toLocaleString('ja-JP');
     if (lEl) lEl.textContent = label;
-    if (box) {
-      box.classList.remove('hit');
-      void box.offsetWidth;
-      box.classList.add('hit');
-    }
+  }
+
+  function setTallStage(isTall) {
+    const st = document.getElementById('stage-panel');
+    if (st) st.classList.toggle('tall-mode', !!isTall);
   }
 
   function clearPhaseTimers() {
@@ -228,62 +268,60 @@
       activeInterval = null;
     }
     FX.setSpeedLines(0);
-    const devAvatar = document.getElementById('dev-avatar');
-    if (devAvatar) devAvatar.classList.remove('hyper');
+    setFeverMarquee(false);
   }
 
   // =========================================================================
-  // PHASE 0: STUDIO HOME SCREEN
+  // PHASE 0: 3D STUDIO HOME VIEW
   // =========================================================================
   function goHome() {
     clearPhaseTimers();
+    FX.clearVirusPopups();
     state.phase = 'home';
+    setTallStage(false);
+    World3D.setPhaseCamera('home');
+    World3D.clearCrowd();
     Audio.setBgm('studio');
     updateHUD();
-    setSpeech('「さて、今日はどんな神ゲー（または化け物MOD）をPalcaDOPAの平原に放流しようかな…！」');
+    setSpeech('「夕暮れの3D開発ヤードへようこそ！屋台のAIと自律ロボを回して、3億円稼ぐ神ゲーを作ろうぜ！！」');
     const bestScore = state.history.reduce((m, g) => Math.max(m, g.totalScore), 0);
-    setCartridgeScore(bestScore, bestScore > 0 ? '殿堂ハイスコア' : '待機中カートリッジ');
+    setCartridgeScore(bestScore, bestScore > 0 ? '殿堂ハイスコア' : 'ヤード山積みスコア');
 
     const stage = document.getElementById('stage-panel');
     stage.innerHTML = `
       <div class="hero-home">
-        <span class="hero-badge">⚡ Palcade.ai 非公式メタパロディ × カイロ風ドーパミン開発シム ⚡</span>
-        <h1 class="hero-title">PalcaDOPA<br><span style="font-size:0.46em; letter-spacing:2px;">〜AI爆速ゲーム発展＆脳汁3億円狂騒曲〜</span></h1>
+        <span class="hero-badge">☢️ 3Dジオラマ × ウイルス汚染級ドーパミン × カイロ風AIゲーム開発シム ☢️</span>
+        <h1 class="hero-title">PalcaDOPA 3D</h1>
         <p class="hero-subtitle">
-          <strong>PalcaDOPA</strong>の開発者になって、<strong>独自シナジー企画</strong>・<strong>禁断の有名/マイナー作パクリ</strong>・<strong>他人のゲーム魔改造MOD</strong>で爆速ビルド！<br>
-          AIに課金してこだわるほどスコア爆発 ➔ 公開1分・2分・指数関数通知ラッシュ ➔ 奇跡の「❤️いいね」<strong>Breathtaking</strong>演出 ➔ <strong>集金フェイズで3億円ゲット！！</strong>
+          <strong>独自シナジー企画</strong>・<strong>有名/マイナー作パクリ化け物ルート</strong>・<strong>他人のゲームMOD作成</strong>で爆速開発！<br>
+          AI課金でこだわるほど山積みスコア爆発 ➔ 公開1分・2分・指数関数ウイルス級通知嵐 ➔ 奇跡の「❤️いいね」<strong>BREATHTAKING</strong> ➔ <strong>集金フェイズで3億円ゲット！！</strong>
         </p>
 
-        <button class="cta-mega-btn" id="btn-start-plan">
-          🎮 新しいゲームを作る！！
-        </button>
-
-        <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center;">
-          <button class="hud-btn highlight" id="home-btn-upgrade">🛠️ 儲けた金で工房アップグレード</button>
-          <button class="hud-btn" id="home-btn-ideas">💡 創発アイデア帳を見る (${state.history.length})</button>
-          <button class="hud-btn" id="home-btn-ranking">🏆 PalcaDOPAロビー順位表</button>
+        <div class="cta-row">
+          <button class="cta-mega-btn" id="btn-start-plan">
+            🎮 新しいゲームを作る！！
+          </button>
+          <button class="demo-btn" id="btn-run-demo">
+            🎬 デモプレイを自動実演！
+          </button>
         </div>
 
-        <div class="home-cards-row">
-          <div class="info-mini-card">
-            <h4>🧠 企画からガチの神アイデアが誕生</h4>
-            <p>「回転寿司ドラフト×デッキ構築」「目をつぶる暗闇チャージ×ホラー」など、本家Palcadeで今すぐ作りたくなる創発プロンプト付き！</p>
-          </div>
-          <div class="info-mini-card">
-            <h4>💸 こだわるほど溶けるAPIクレジット</h4>
-            <p>AIにリテイクを出すほど改善余地は減りコンテキスト肥大で請求額が炎上！それでもスコアを伸ばす開発者の業を体感せよ。</p>
-          </div>
-          <div class="info-mini-card">
-            <h4>✨ 1分・2分・指数関数＆Breathtaking</h4>
-            <p>誰かが1分遊んでくれた感動から人類の睡眠時間を奪う指数インフレへ！そして「❤️いいね」がついた瞬間、世界が光に包まれる──</p>
-          </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
+          <button class="hud-btn highlight" id="home-btn-upgrade">🛠️ 儲けた3億で工房強化</button>
+          <button class="hud-btn" id="home-btn-ideas">💡 創発アイデア帳 (${state.history.length})</button>
+          <button class="hud-btn" id="home-btn-ranking">🏆 ロビー順位表</button>
         </div>
       </div>
     `;
 
     document.getElementById('btn-start-plan').onclick = () => {
+      stopDemoMode();
       Audio.click(true);
       goPlan();
+    };
+    document.getElementById('btn-run-demo').onclick = () => {
+      Audio.click(true);
+      startDemoMode();
     };
     document.getElementById('home-btn-upgrade').onclick = () => {
       Audio.click();
@@ -300,12 +338,16 @@
   }
 
   // =========================================================================
-  // PHASE 1: GAME PLANNING WIZARD (3 ROUTES + AI CHOICE)
+  // PHASE 1: GAME PLANNING WIZARD (3 ROUTES)
   // =========================================================================
   function goPlan() {
     clearPhaseTimers();
+    FX.clearVirusPopups();
     state.phase = 'plan';
     state.plan.titleEdited = false;
+    setTallStage(true);
+    World3D.setPhaseCamera('plan');
+    World3D.clearCrowd();
     Audio.setBgm('studio');
     renderPlanView();
   }
@@ -316,15 +358,15 @@
     if (!allModBases.some((b) => b.id === state.plan.modBaseId)) {
       state.plan.modBaseId = allModBases[0].id;
     }
-    const pitch = refreshPitchPreview();
-    setSpeech(`「ふむふむ…『${state.plan.customTitle}』！これ平原に看板出したら絶対誰か引っかかるぞ…！」`);
+    refreshPitchPreview();
+    setSpeech(`「企画書『${state.plan.customTitle}』…！これ本家Palcadeで作ってもガチで面白そうじゃないか！？」`);
 
     const stage = document.getElementById('stage-panel');
 
     let routeBodyHtml = '';
     if (state.plan.route === 'original') {
       routeBodyHtml = `
-        <div class="sub-heading"><span class="step-pill">STEP 1</span>ベースにするジャンルを選択</div>
+        <div class="sub-heading"><span class="step-pill">STEP 1</span>ジャンル選択</div>
         <div class="choice-grid">
           ${Data.GENRES.map((g) => `
             <button class="choice-card ${state.plan.genreId === g.id ? 'selected' : ''}" data-genre="${g.id}">
@@ -334,7 +376,7 @@
           `).join('')}
         </div>
 
-        <div class="sub-heading"><span class="step-pill">STEP 2</span>何をシナジーさせる？（化学反応フック）</div>
+        <div class="sub-heading"><span class="step-pill">STEP 2</span>何をシナジーさせる？</div>
         <div class="choice-grid">
           ${Data.SYNERGIES.map((s) => {
             const pairKey = `${state.plan.genreId}+${s.id}`;
@@ -345,9 +387,9 @@
                 <div class="choice-top">
                   <span>${s.icon}</span>
                   <span>${escapeHtml(s.name)}</span>
-                  ${discovered && isGod ? '<span style="color:#ffd60a;font-size:0.72rem;">👑神発見済</span>' : (!discovered ? '<span style="color:#00f5d4;font-size:0.68rem;">NEW</span>' : '')}
+                  ${discovered && isGod ? '<span style="color:#ffd60a;font-size:0.7rem;">👑神</span>' : (!discovered ? '<span style="color:#00f5d4;font-size:0.66rem;">NEW</span>' : '')}
                 </div>
-                <div class="choice-desc">${escapeHtml(s.twist.slice(0, 56))}…</div>
+                <div class="choice-desc">${escapeHtml(s.twist.slice(0, 52))}…</div>
               </button>
             `;
           }).join('')}
@@ -355,15 +397,15 @@
 
         <div class="prompt-gag-box">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-            <span style="font-weight:900; font-size:0.9rem; color:#ff8fab;">
-              <span class="step-pill" style="background:#ff006e;">STEP 3</span>AIへの自由記載こだわりプロンプト（※マジで意味はない）
+            <span style="font-weight:900; font-size:0.86rem; color:#ff8fab;">
+              <span class="step-pill" style="background:#ff006e;">STEP 3</span>自由記載プロンプト（※マジで意味はない）
             </span>
-            <span style="font-size:0.73rem; color:#ffd60a;">※何文字熱く語っても内部パラメータ影響度 0.00% です</span>
+            <span style="font-size:0.72rem; color:#ffd60a;">※内部影響度 0.00%（AIは1文字も読みません）</span>
           </div>
-          <textarea id="free-prompt-input" class="prompt-textarea" placeholder="ここに3000文字の世界観ポエムや『バグなしで神ゲーにして』などの魂の叫びを入力しよう！（どうせAIは読みません）">${escapeHtml(state.plan.freePrompt)}</textarea>
+          <textarea id="free-prompt-input" class="prompt-textarea" placeholder="ここに魂の長文ポエムや『バグなしで神ゲーにして』などを自由に書こう！（意味はありません）">${escapeHtml(state.plan.freePrompt)}</textarea>
           <div class="preset-chips">
             ${Data.PROMPT_PRESETS.map((p, idx) => `
-              <button type="button" class="preset-chip" data-preset="${idx}">💬 ${escapeHtml(p.slice(0, 22))}…</button>
+              <button type="button" class="preset-chip" data-preset="${idx}">💬 ${escapeHtml(p.slice(0, 20))}…</button>
             `).join('')}
           </div>
         </div>
@@ -375,13 +417,13 @@
         state.plan.titleEdited = false;
       }
       routeBodyHtml = `
-        <div class="sub-heading"><span class="step-pill" style="background:#ff006e;">化け物分岐</span>どの路線から「インスパイア（強奪）」する？</div>
-        <div style="display:flex; gap:10px; margin-bottom:12px; flex-wrap:wrap;">
-          <button class="hud-btn ${state.plan.ripoffType === 'famous' ? 'highlight' : ''}" id="btn-rip-famous" style="padding:9px 16px; font-size:0.9rem;">
-            🌟 有名メガヒット作を丸パクリ（圧倒的初動＆既視感ツッコミ嵐！）
+        <div class="sub-heading"><span class="step-pill" style="background:#ff006e;">化け物分岐</span>有名ゲームか、マイナー神ゲーか！？</div>
+        <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+          <button class="hud-btn ${state.plan.ripoffType === 'famous' ? 'highlight' : ''}" id="btn-rip-famous" style="padding:8px 14px; font-size:0.86rem;">
+            🌟 有名ゲーム丸パクリ（圧倒的初動＆既視感ツッコミ嵐！）
           </button>
-          <button class="hud-btn ${state.plan.ripoffType === 'minor' ? 'highlight' : ''}" id="btn-rip-minor" style="padding:9px 16px; font-size:0.9rem;">
-            🕳️ マイナー神ゲーを発掘パクリ（誰にもバレず天才クリエイター扱い！）
+          <button class="hud-btn ${state.plan.ripoffType === 'minor' ? 'highlight' : ''}" id="btn-rip-minor" style="padding:8px 14px; font-size:0.86rem;">
+            🕳️ マイナー神ゲー発掘（誰にもバレず天才扱い！）
           </button>
         </div>
 
@@ -389,22 +431,19 @@
           ${targets.map((t) => `
             <button class="choice-card ${state.plan.targetId === t.id ? 'selected' : ''}" data-target="${t.id}">
               <div class="choice-top"><span>${t.icon}</span><span>${escapeHtml(t.parodySource)}</span></div>
-              <div class="choice-desc">${escapeHtml(t.coreIdea.slice(0, 66))}…</div>
+              <div class="choice-desc">${escapeHtml(t.coreIdea.slice(0, 62))}…</div>
             </button>
           `).join('')}
         </div>
 
         <div class="prompt-gag-box">
-          <div style="font-weight:900; font-size:0.88rem; color:#ff8fab;">
-            🗣️ 記者会見用の苦しい言い訳メモ（※自由記載・意味はない）
-          </div>
-          <textarea id="free-prompt-input" class="prompt-textarea" placeholder="例：『摩擦係数とUIの色が違うので完全にオリジナル作品です！！』">${escapeHtml(state.plan.freePrompt)}</textarea>
+          <div style="font-weight:900; font-size:0.84rem; color:#ff8fab;">🗣️ 苦しい言い訳自由記載（※意味はない）</div>
+          <textarea id="free-prompt-input" class="prompt-textarea" placeholder="例：『UIの色と重力係数が違うので完全オリジナルです！！』">${escapeHtml(state.plan.freePrompt)}</textarea>
         </div>
       `;
     } else {
-      // MOD Route
       routeBodyHtml = `
-        <div class="sub-heading"><span class="step-pill" style="background:#00b4d8;">MOD STEP 1</span>魔改造のベースにするロビー公開ゲームを選択</div>
+        <div class="sub-heading"><span class="step-pill" style="background:#00b4d8;">MOD STEP 1</span>改造ベースにする他人のゲーム（または過去作）</div>
         <div class="choice-grid">
           ${allModBases.map((b) => `
             <button class="choice-card ${state.plan.modBaseId === b.id ? 'selected' : ''}" data-modbase="${b.id}">
@@ -414,84 +453,75 @@
           `).join('')}
         </div>
 
-        <div class="sub-heading"><span class="step-pill" style="background:#00b4d8;">MOD STEP 2</span>ぶち込む『魔改造MODパック』を選択</div>
+        <div class="sub-heading"><span class="step-pill" style="background:#00b4d8;">MOD STEP 2</span>注入する魔改造MODパック</div>
         <div class="choice-grid">
           ${Data.MOD_PACKS.map((m) => `
             <button class="choice-card ${state.plan.modPackId === m.id ? 'selected' : ''}" data-modpack="${m.id}">
               <div class="choice-top"><span>${m.icon}</span><span>${escapeHtml(m.name)}</span></div>
-              <div class="choice-desc">${escapeHtml(m.coreIdea.slice(0, 62))}…</div>
+              <div class="choice-desc">${escapeHtml(m.coreIdea.slice(0, 58))}…</div>
             </button>
           `).join('')}
         </div>
       `;
     }
 
-    // Refresh pitch again in case ripoff target auto-adjusted
     const finalPitch = refreshPitchPreview();
 
     stage.innerHTML = `
       <div class="section-header">
-        <div class="section-title">📝 新規ゲーム企画＆AI選定フェーズ</div>
-        <button class="hud-btn" id="plan-back-home">↩ 工房トップへ戻る</button>
+        <div class="section-title">📝 ゲーム企画＆AI選定（3ルート）</div>
+        <button class="hud-btn" id="plan-back-home">↩ 3Dヤードへ戻る</button>
       </div>
 
-      <!-- 3 Creation Routes -->
       <div class="route-tabs">
         <button class="route-tab ${state.plan.route === 'original' ? 'selected' : ''}" data-route="original">
           <div class="route-tab-title">🧠 自分で考える（通常ルート）</div>
-          <div class="route-tab-desc">ジャンル ➛ シナジー ➛ 自由記載（意味なし）で神アイデア創発！</div>
+          <div class="route-tab-desc">ジャンル ➛ シナジー ➛ 自由記載（意味なし）</div>
         </button>
         <button class="route-tab ${state.plan.route === 'ripoff' ? 'selected' : ''}" data-route="ripoff">
           <div class="route-tab-title">👹 他人をパクる（化け物ルート）</div>
-          <div class="route-tab-desc">有名作の威光を借りるか、古のマイナー神ゲーを発掘して天才ぶるか！</div>
+          <div class="route-tab-desc">有名ゲーム強奪 or マイナー神ゲー発掘</div>
         </button>
         <button class="route-tab ${state.plan.route === 'mod' ? 'selected' : ''}" data-route="mod">
           <div class="route-tab-title">🔧 他人のゲームのMOD作成</div>
-          <div class="route-tab-desc">ロビーの話題作や自分の過去作に魔改造パッチを当てて原作超えを狙う！</div>
+          <div class="route-tab-desc">ロビー作品＆過去作を魔改造リミックス</div>
         </button>
       </div>
 
       ${routeBodyHtml}
 
-      <!-- Live Emergent Idea Preview -->
       <div class="pitch-preview-box">
         <div class="pitch-title-row">
-          <span style="font-weight:900; font-size:0.86rem; color:#fff;">🏷️ 公開タイトル：</span>
+          <span style="font-weight:900; font-size:0.84rem;">🏷️ タイトル：</span>
           <input type="text" id="custom-title-input" class="title-input" value="${escapeHtml(state.plan.customTitle)}" maxlength="48" />
-          <button type="button" class="hud-btn" id="btn-reroll-title">🎲 タイトル再生成</button>
+          <button type="button" class="hud-btn" id="btn-reroll-title">🎲 別案</button>
           <span class="rank-tag">${escapeHtml(finalPitch.badgeText)}</span>
         </div>
         <div class="pitch-grid">
           <div class="pitch-item">
-            <strong style="color:#00f5d4;">💡 創発コアループ（これ作ったら面白そう！）</strong><br>
-            ${escapeHtml(finalPitch.coreLoop)}
+            <strong style="color:#00f5d4;">💡 創発コアループ案</strong><br>${escapeHtml(finalPitch.coreLoop)}
           </div>
           <div class="pitch-item hook">
-            <strong style="color:#ffd60a;">🎪 Palcadeで盛り上がる瞬間</strong><br>
-            ${escapeHtml(finalPitch.palcadeHook)}
+            <strong style="color:#ffd60a;">🎪 Palcadeで盛り上がる瞬間</strong><br>${escapeHtml(finalPitch.palcadeHook)}
           </div>
           <div class="pitch-item gag">
-            <strong style="color:#ff8fab;">😂 開発現場のあるある予言</strong><br>
-            ${escapeHtml(finalPitch.aruaru)}
+            <strong style="color:#ff8fab;">😂 開発現場あるある</strong><br>${escapeHtml(finalPitch.aruaru)}
           </div>
         </div>
       </div>
 
-      <!-- AI Co-Creator Selection -->
-      <div class="sub-heading"><span class="step-pill" style="background:#ffd60a; color:#140c28;">AI選択</span>共同制作させるAIモデルを選べ！（高コストほど爆発力UP）</div>
+      <div class="sub-heading"><span class="step-pill" style="background:#ffd60a; color:#140c28;">AI選択</span>使用するAIを選べ！（高コストほどスコア玉が爆増）</div>
       <div class="ai-grid">
         ${Data.AI_MODELS.map((ai) => {
           const canAfford = state.money >= ai.baseCost || ai.baseCost === 0;
           return `
-            <button class="ai-card ${state.plan.aiId === ai.id ? 'selected' : ''} ${!canAfford ? 'locked-warn' : ''}" data-ai="${ai.id}">
-              <div style="display:flex; justify-content:space-between; align-items:center;">
-                <strong style="font-size:0.9rem;">${ai.icon} ${escapeHtml(ai.name)}</strong>
-              </div>
-              <div style="font-size:0.72rem; color:#c4bfe6; margin:3px 0;">${escapeHtml(ai.desc)}</div>
+            <button class="ai-card ${state.plan.aiId === ai.id ? 'selected' : ''}" data-ai="${ai.id}" style="${!canAfford ? 'opacity:0.65;' : ''}">
+              <div><strong style="font-size:0.86rem;">${ai.icon} ${escapeHtml(ai.name)}</strong></div>
+              <div style="font-size:0.7rem; color:#dfd9ff; margin:2px 0;">${escapeHtml(ai.desc)}</div>
               <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;">
-                <span class="ai-cost-tag">初期API代: ${ai.baseCost === 0 ? '無料(¥0)' : formatYen(ai.baseCost)}</span>
-                <span style="font-size:0.74rem; color:${canAfford ? '#38ef7d' : '#ff4d8d'}; font-weight:800;">
-                  出力×${ai.powerMult.toFixed(1)} ${!canAfford ? '(資金不足)' : ''}
+                <span class="ai-cost-tag">${ai.baseCost === 0 ? '無料(¥0)' : formatYen(ai.baseCost)}</span>
+                <span style="font-size:0.72rem; color:${canAfford ? '#38ef7d' : '#ff4d8d'}; font-weight:800;">
+                  出力×${ai.powerMult.toFixed(1)}
                 </span>
               </div>
             </button>
@@ -500,47 +530,47 @@
       </div>
 
       <button class="publish-launch-btn" id="btn-launch-dev">
-        ⚡ この企画とAIで爆速ビルド開始！！
+        ⚡ この企画とAIで3D爆速ビルド開始！！
       </button>
     `;
 
-    // Bind events
     document.getElementById('plan-back-home').onclick = () => {
+      stopDemoMode();
       Audio.click();
       goHome();
     };
-
     stage.querySelectorAll('[data-route]').forEach((btn) => {
       btn.onclick = () => {
+        stopDemoMode();
         Audio.click(true);
         state.plan.route = btn.dataset.route;
         state.plan.titleEdited = false;
         renderPlanView();
       };
     });
-
     stage.querySelectorAll('[data-genre]').forEach((btn) => {
       btn.onclick = () => {
+        stopDemoMode();
         Audio.click();
         state.plan.genreId = btn.dataset.genre;
         state.plan.titleEdited = false;
         renderPlanView();
       };
     });
-
     stage.querySelectorAll('[data-synergy]').forEach((btn) => {
       btn.onclick = () => {
+        stopDemoMode();
         Audio.click(true);
         state.plan.synergyId = btn.dataset.synergy;
         state.plan.titleEdited = false;
         renderPlanView();
       };
     });
-
     const btnRipFamous = document.getElementById('btn-rip-famous');
     const btnRipMinor = document.getElementById('btn-rip-minor');
     if (btnRipFamous) {
       btnRipFamous.onclick = () => {
+        stopDemoMode();
         Audio.click(true);
         state.plan.ripoffType = 'famous';
         state.plan.targetId = Data.FAMOUS_TARGETS[0].id;
@@ -550,6 +580,7 @@
     }
     if (btnRipMinor) {
       btnRipMinor.onclick = () => {
+        stopDemoMode();
         Audio.click(true);
         state.plan.ripoffType = 'minor';
         state.plan.targetId = Data.MINOR_TARGETS[0].id;
@@ -557,27 +588,27 @@
         renderPlanView();
       };
     }
-
     stage.querySelectorAll('[data-target]').forEach((btn) => {
       btn.onclick = () => {
+        stopDemoMode();
         Audio.click(true);
         state.plan.targetId = btn.dataset.target;
         state.plan.titleEdited = false;
         renderPlanView();
       };
     });
-
     stage.querySelectorAll('[data-modbase]').forEach((btn) => {
       btn.onclick = () => {
+        stopDemoMode();
         Audio.click();
         state.plan.modBaseId = btn.dataset.modbase;
         state.plan.titleEdited = false;
         renderPlanView();
       };
     });
-
     stage.querySelectorAll('[data-modpack]').forEach((btn) => {
       btn.onclick = () => {
+        stopDemoMode();
         Audio.click(true);
         state.plan.modPackId = btn.dataset.modpack;
         state.plan.titleEdited = false;
@@ -586,19 +617,14 @@
     });
 
     const promptInput = document.getElementById('free-prompt-input');
-    if (promptInput) {
-      promptInput.oninput = (e) => {
-        state.plan.freePrompt = e.target.value;
-      };
-    }
-
+    if (promptInput) promptInput.oninput = (e) => { state.plan.freePrompt = e.target.value; };
     stage.querySelectorAll('[data-preset]').forEach((chip) => {
       chip.onclick = () => {
         Audio.gag();
         const text = Data.PROMPT_PRESETS[Number(chip.dataset.preset)] || '';
         state.plan.freePrompt = text;
         if (promptInput) promptInput.value = text;
-        FX.spawnFloatingText(window.innerWidth * 0.5, window.innerHeight * 0.52, '名言ポエム入力！(効果0%)', '#ff70a6', 1.05);
+        FX.spawnFloatingText(window.innerWidth * 0.5, window.innerHeight * 0.5, 'ポエム入力完了！(意味0%)', '#ff70a6', 1.15);
       };
     });
 
@@ -609,21 +635,19 @@
         state.plan.titleEdited = true;
       };
     }
-
     document.getElementById('btn-reroll-title').onclick = () => {
       Audio.click();
       state.plan.titleEdited = false;
       renderPlanView();
     };
-
     stage.querySelectorAll('[data-ai]').forEach((card) => {
       card.onclick = () => {
         const picked = Data.AI_MODELS.find((a) => a.id === card.dataset.ai);
         if (!picked) return;
         if (picked.baseCost > state.money && picked.baseCost > 0) {
           Audio.gag();
-          FX.shake(5);
-          FX.spawnFloatingText(window.innerWidth * 0.5, window.innerHeight * 0.65, '💸 資金が足りません！先に安いAIで3億稼ごう！', '#ff4d8d', 1.1);
+          FX.shake(7);
+          FX.spawnFloatingText(window.innerWidth * 0.5, window.innerHeight * 0.65, '💸 資金不足！まず3億円稼いでから解禁しよう！', '#ff4d8d', 1.15);
           return;
         }
         Audio.click(true);
@@ -633,12 +657,13 @@
     });
 
     document.getElementById('btn-launch-dev').onclick = () => {
+      stopDemoMode();
       startDevelopmentPhase();
     };
   }
 
   // =========================================================================
-  // PHASE 2: KAIROSOFT-STYLE AI BUILD SPRINT & POLISH DILEMMA
+  // PHASE 2: KAIROSOFT 3D SCORE TORNADO & POLISH COST DILEMMA
   // =========================================================================
   function startDevelopmentPhase() {
     const ai = Data.AI_MODELS.find((a) => a.id === state.plan.aiId) || Data.AI_MODELS[0];
@@ -646,11 +671,9 @@
       state.plan.aiId = 'ai_nano';
     }
     const chosenAi = Data.AI_MODELS.find((a) => a.id === state.plan.aiId) || Data.AI_MODELS[0];
-
-    const allModBases = getAllModBases();
     const pitch = Data.generateGamePitch({
       ...state.plan,
-      allModBases,
+      allModBases: getAllModBases(),
       customTitle: state.plan.customTitle
     });
 
@@ -658,19 +681,20 @@
       state.discoveredPairs[`${state.plan.genreId}+${state.plan.synergyId}`] = true;
     }
 
-    // Spend initial AI cost
     if (chosenAi.baseCost > 0) {
       state.money -= chosenAi.baseCost;
       Audio.burnCash(chosenAi.baseCost >= 1000000);
-      FX.spawnFloatingText(window.innerWidth * 0.35, 62, `💸 -${formatYen(chosenAi.baseCost)}`, '#ff4d8d', 1.15, -50);
-    } else {
-      Audio.click(true);
+      FX.spawnFloatingText(window.innerWidth * 0.35, 70, `💸 -${formatYen(chosenAi.baseCost)}`, '#ff4d8d', 1.2, -55);
     }
 
     const gagMsg = Data.MEANINGLESS_GAGS[Math.floor(Math.random() * Data.MEANINGLESS_GAGS.length)];
     const hadPrompt = state.plan.freePrompt.trim().length > 0;
 
     state.phase = 'dev';
+    setTallStage(false);
+    World3D.setPhaseCamera('dev');
+    setFeverMarquee(true);
+
     state.dev = {
       title: (state.plan.customTitle || pitch.autoTitle).trim() || pitch.autoTitle,
       pitch,
@@ -680,15 +704,15 @@
       building: true,
       polishing: false,
       polishLevel: 0,
-      remainingPotential: 100, // Shrinks every polish: 100% -> 56% -> 31% -> 18% -> 10%...
-      contextTokensK: 16,      // Bloats every polish: 16k -> 58k -> 190k -> 620k...
+      remainingPotential: 100,
+      contextTokensK: 16,
       stats: { fun: 0, orig: 0, juice: 0, chaos: 0 },
       totalScore: 0,
       logs: [
-        `🚀 『${(state.plan.customTitle || pitch.autoTitle).trim()}』のAI爆速生成を開始！！`,
+        `🚀 3Dヤードで『${(state.plan.customTitle || pitch.autoTitle).trim()}』のAI超高速生成を開始！！`,
         hadPrompt
-          ? `🗑️ 自由記述「${state.plan.freePrompt.trim().slice(0, 20)}…」➔ ${gagMsg}`
-          : `🗑️ 自由記述欄：空白 ➔ AI「指示がない＝好き勝手やってヨシ！！」と解釈（影響度：0%）`
+          ? `🗑️ 自由記載「${state.plan.freePrompt.trim().slice(0, 18)}…」➔ ${gagMsg}`
+          : `🗑️ 自由記載なし ➔ AI「好き勝手暴れてヨシ！！」と解釈（影響度：0%）`
       ]
     };
 
@@ -696,11 +720,14 @@
     updateHUD();
     renderDevView();
 
+    FX.slamCutin('⚡ AI爆速コーディング突入 ⚡');
+    FX.spawnVirusCascade(4, 'AIが秒速8,000行でコードを殴り書き中！！');
+
     if (hadPrompt) {
       setTimeout(() => {
         Audio.gag();
-        FX.spawnFloatingText(window.innerWidth * 0.5, window.innerHeight * 0.35, '自由記載：意味なし!! +0点✨', '#ff8fab', 1.2);
-      }, 280);
+        FX.spawnFloatingText(window.innerWidth * 0.5, window.innerHeight * 0.35, '自由記載：意味なし!! +0点✨', '#ff8fab', 1.35);
+      }, 260);
     }
 
     runBaseBuildSprint();
@@ -708,33 +735,23 @@
 
   function getStatAnchorCoords(statKey) {
     const el = document.getElementById(`pillar-${statKey}`);
-    if (!el) return { x: window.innerWidth * 0.65, y: window.innerHeight * 0.3 };
-    const r = el.getBoundingClientRect();
-    return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 };
-  }
-
-  function getAiSourceCoords() {
-    const el = document.getElementById('diorama-ai-core');
-    if (!el) return { x: window.innerWidth * 0.32, y: 120 };
+    if (!el) return { x: window.innerWidth * 0.5, y: window.innerHeight * 0.7 };
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 };
   }
 
   function addScoreOrbBurst(statKey, rawGain, isCrit) {
     if (!state.dev) return;
-    const colors = {
-      fun: '#ff7b00',
-      orig: '#ffd60a',
-      juice: '#00f5d4',
-      chaos: '#ff006e'
-    };
-    const src = getAiSourceCoords();
+    const colors = { fun: '#ff7b00', orig: '#ffd60a', juice: '#00f5d4', chaos: '#ff006e' };
     const dst = getStatAnchorCoords(statKey);
     const gain = Math.max(15, Math.round(rawGain));
 
+    // Throw BOTH a 3D glowing cube onto the 3D Scrap Mountain AND a 2D neon comet orb!
+    World3D.throw3DScoreCube(statKey, isCrit);
+
     FX.spawnScoreOrb({
-      sx: src.x,
-      sy: src.y,
+      sx: window.innerWidth * (0.35 + (Math.random() - 0.5) * 0.14),
+      sy: window.innerHeight * 0.34,
       tx: dst.x,
       ty: dst.y,
       color: colors[statKey] || '#ffd60a',
@@ -748,7 +765,10 @@
           state.dev.pitch.bonus
         );
         Audio.orbPop(isCrit);
-        if (isCrit) FX.shake(6);
+        if (isCrit) {
+          FX.shake(9);
+          if (Math.random() < 0.35) FX.spawnVirusCascade(2, '会心プロンプト炸裂！！スコア限界突破！！');
+        }
         refreshDevNumbersOnly(statKey);
       }
     });
@@ -756,11 +776,9 @@
 
   function runBaseBuildSprint() {
     clearPhaseTimers();
-    const devAvatar = document.getElementById('dev-avatar');
-    if (devAvatar) devAvatar.classList.add('hyper');
-
+    setFeverMarquee(true);
     const ai = Data.AI_MODELS.find((a) => a.id === state.dev.aiId) || Data.AI_MODELS[0];
-    const totalTicks = state.speed2x ? 18 : 32;
+    const totalTicks = state.speed2x ? 18 : 30;
     let tick = 0;
     let orbAcc = 0;
     const statKeys = ['fun', 'orig', 'juice', 'chaos'];
@@ -773,8 +791,8 @@
       }
       tick++;
       state.dev.progress = Math.min(100, Math.round((tick / totalTicks) * 100));
+      FX.setSpeedLines(0.35 + (tick / totalTicks) * 0.45);
 
-      // Fractional accumulator so exact ai.orbCount orbs fire smoothly across ticks!
       orbAcc += ai.orbCount / totalTicks;
       let orbIdx = 0;
       while (orbAcc >= 0.999) {
@@ -787,7 +805,6 @@
         addScoreOrbBurst(key, isCrit ? perOrb * 2.3 : perOrb, isCrit);
       }
 
-      // Stream funny AI build logs
       if (tick % Math.max(4, Math.floor(totalTicks / 4)) === 0) {
         const logIdx = Math.min(ai.logs.length - 1, Math.floor((tick / totalTicks) * ai.logs.length));
         pushDevLog(`🤖 ${ai.logs[logIdx]}`);
@@ -804,17 +821,22 @@
           if (!state.dev || state.phase !== 'dev') return;
           state.dev.building = false;
           Audio.publishFanfare();
-          FX.flash('#00f5d4', 0.25);
-          pushDevLog('✨ プロトタイプ100%完成！！このまま即公開するか、追加API課金で『こだわる』か選択せよ！');
-          setSpeech('「動いたぞ！！すぐ公開してタダで稼ぐか…それとも財布を燃やして神クオリティまで追い込むか…！？」');
+          FX.flash('#00f5d4', 0.35);
+          FX.spawnEmojiTornado(14);
+          pushDevLog('✨ ベース完成！！このまま公開するか、API代を燃やして『こだわる』か決断せよ！');
+          setSpeech('「山積みの3Dスコアを見ろ！！ここから『こだわる』と改善余地は減りコストは爆増するがスコアは伸びるぞ！！」');
           renderDevView();
-        }, 480);
+
+          // If in Automated Demo Mode, perform 2 Polish passes then Publish!
+          if (state.demoActive) {
+            scheduleDemo(() => executePolishPass('polish_juice'), 1100);
+          }
+        }, 450);
       }
-    }, 95);
+    }, 90);
   }
 
   function getPolishCost(action, aiModel) {
-    // Escalates steeply every polish because AI re-reads bloated context window!
     const escalation = Math.pow(2.55, state.dev.polishLevel);
     const raw = aiModel.polishBaseCost * escalation * action.costFactor * getPolishDiscount();
     return Math.max(25000, Math.round(raw / 1000) * 1000);
@@ -826,11 +848,13 @@
     const ai = Data.AI_MODELS.find((a) => a.id === state.dev.aiId) || Data.AI_MODELS[0];
     const cost = getPolishCost(action, ai);
 
-    // Allow 1 desperate credit-card overdraft if currently >= 0, otherwise block when deep in debt!
     if (state.money < 0 || state.money - cost < -Math.max(500000, cost * 0.65)) {
       Audio.gag();
-      FX.shake(8);
-      FX.spawnFloatingText(window.innerWidth * 0.5, window.innerHeight * 0.55, '🚨 クレカ限度額ストップ！！すぐ公開して集金しよう！', '#ff006e', 1.2);
+      FX.shake(10);
+      FX.spawnVirusCascade(3, '🚨 クレカ限度額オーバー！！今すぐ公開して3億円回収しろ！！');
+      if (state.demoActive) {
+        scheduleDemo(() => startLiveViralPhase(), 800);
+      }
       return;
     }
 
@@ -840,24 +864,22 @@
     const currentPotentialFrac = state.dev.remainingPotential / 100;
 
     Audio.burnCash(true);
-    FX.shake(7);
+    FX.shake(12);
+    FX.slamCutin(`🔥 こだわり Lv.${state.dev.polishLevel + 1} 課金炎上 🔥`);
+    FX.spawnVirusCascade(4, `コンテキスト長 ${state.dev.contextTokensK}k tokens 突破！API請求額が爆増中💸`);
     FX.spawnFloatingText(
       window.innerWidth * 0.35,
-      68,
-      `💸 API燃焼 -${formatYen(cost)} (${state.dev.contextTokensK}k tokens!)`,
+      72,
+      `💸 API燃焼 -${formatYen(cost)}!!`,
       '#ff4d8d',
-      1.15,
-      -55
+      1.28,
+      -60
     );
     updateHUD();
 
     const logLine = action.aruaruLogs[Math.floor(Math.random() * action.aruaruLogs.length)];
     pushDevLog(`🔥 【こだわり Lv.${state.dev.polishLevel + 1}】${logLine}`);
 
-    const devAvatar = document.getElementById('dev-avatar');
-    if (devAvatar) devAvatar.classList.add('hyper');
-
-    // Burst of orbs! Notice diminishing efficiency on remainingPotential, yet strictly positive & juicy!
     const burstOrbs = Math.max(10, Math.round(ai.orbCount * 0.48));
     const statKeys = ['fun', 'orig', 'juice', 'chaos'];
     const effectiveRatio = Math.max(0.14, Math.pow(currentPotentialFrac, 0.72));
@@ -865,6 +887,7 @@
 
     let fired = 0;
     clearPhaseTimers();
+    setFeverMarquee(true);
     activeInterval = setInterval(() => {
       if (!state.dev || state.phase !== 'dev') {
         clearPhaseTimers();
@@ -888,16 +911,19 @@
           if (!state.dev || state.phase !== 'dev') return;
           state.dev.polishing = false;
           state.dev.polishLevel += 1;
-          // Diminishing improvement room + exploding context tokens!
           state.dev.remainingPotential = Math.max(2, Math.round(state.dev.remainingPotential * 0.58));
           state.dev.contextTokensK = Math.round(state.dev.contextTokensK * 2.4 + 28);
-
-          if (state.money < 0) {
-            setSpeech('「うおおおAPI請求で口座がマイナス（リボ払い突入）！！でも確実に神ゲーに近づいてる…！！」');
-          } else {
-            setSpeech(`「こだわり${state.dev.polishLevel}回目完了！残り改善余地${state.dev.remainingPotential}%…あと1回だけプロンプト投げるか！？公開するか！？」`);
-          }
+          setSpeech(`「こだわりLv.${state.dev.polishLevel}完了！改善余地は残り${state.dev.remainingPotential}%に減ったがスコアはさらに積み上がったぞ！！」`);
           renderDevView();
+
+          // Continue Demo Mode sequence automatically!
+          if (state.demoActive) {
+            if (state.dev.polishLevel < 2 && state.money >= 0) {
+              scheduleDemo(() => executePolishPass('polish_bug'), 1100);
+            } else {
+              scheduleDemo(() => startLiveViralPhase(), 1200);
+            }
+          }
         }, 420);
       }
     }, 45);
@@ -908,11 +934,9 @@
   function pushDevLog(line) {
     if (!state.dev) return;
     state.dev.logs.unshift(line);
-    if (state.dev.logs.length > 16) state.dev.logs.pop();
+    if (state.dev.logs.length > 14) state.dev.logs.pop();
     const feed = document.getElementById('dev-log-feed');
-    if (feed) {
-      feed.innerHTML = state.dev.logs.map((l) => `<div>${escapeHtml(l)}</div>`).join('');
-    }
+    if (feed) feed.innerHTML = state.dev.logs.map((l) => `<div>${escapeHtml(l)}</div>`).join('');
   }
 
   function refreshDevNumbersOnly(poppedKey) {
@@ -939,38 +963,36 @@
     const d = state.dev;
     const currentAi = Data.AI_MODELS.find((a) => a.id === d.aiId) || Data.AI_MODELS[0];
     const stage = document.getElementById('stage-panel');
-
     const busy = d.building || d.polishing;
 
     stage.innerHTML = `
       <div class="dev-dashboard">
-        <div class="section-header" style="margin-bottom:4px;">
+        <div class="section-header" style="margin-bottom:2px;">
           <div>
             <span class="rank-tag">${escapeHtml(d.pitch.routeLabel)}</span>
-            <strong style="font-size:1.15rem; margin-left:8px; color:#ffd60a;">『${escapeHtml(d.title)}』</strong>
+            <strong style="font-size:1.05rem; margin-left:8px; color:#ffd60a;">『${escapeHtml(d.title)}』</strong>
           </div>
-          <div style="font-family:var(--font-pixel); font-size:1.15rem;">
-            総合スコア: <strong id="dev-total-score" style="color:#00f5d4; font-size:1.45rem;">${d.totalScore.toLocaleString('ja-JP')}</strong>
-            <span style="font-size:0.8rem; color:#ff8fab; margin-left:8px;">(累計API費: ${formatYen(d.spentTotal)})</span>
+          <div style="font-family:var(--font-pixel); font-size:1.08rem;">
+            SCORE: <strong id="dev-total-score" style="color:#00f5d4; font-size:1.35rem;">${d.totalScore.toLocaleString('ja-JP')}</strong>
+            <span style="font-size:0.76rem; color:#ff8fab; margin-left:6px;">(累計API費: ${formatYen(d.spentTotal)})</span>
           </div>
         </div>
 
-        <!-- 4 Kairosoft Stat Pillars -->
         <div class="stat-pillars">
-          <div class="stat-pillar" id="pillar-fun" style="border-color:rgba(255,123,0,0.5);">
+          <div class="stat-pillar" id="pillar-fun" style="border-color:rgba(255,123,0,0.55);">
             <div class="stat-pillar-label">🎮 面白さ</div>
             <div class="stat-pillar-val" id="val-fun" style="color:#ff9e00;">${Math.floor(d.stats.fun).toLocaleString()}</div>
           </div>
-          <div class="stat-pillar" id="pillar-orig" style="border-color:rgba(255,214,10,0.5);">
+          <div class="stat-pillar" id="pillar-orig" style="border-color:rgba(255,214,10,0.55);">
             <div class="stat-pillar-label">💡 独創性</div>
             <div class="stat-pillar-val" id="val-orig" style="color:#ffd60a;">${Math.floor(d.stats.orig).toLocaleString()}</div>
           </div>
-          <div class="stat-pillar" id="pillar-juice" style="border-color:rgba(0,245,212,0.5);">
-            <div class="stat-pillar-label">✨ グラ・脳汁演出</div>
+          <div class="stat-pillar" id="pillar-juice" style="border-color:rgba(0,245,212,0.55);">
+            <div class="stat-pillar-label">✨ グラ・脳汁</div>
             <div class="stat-pillar-val" id="val-juice" style="color:#00f5d4;">${Math.floor(d.stats.juice).toLocaleString()}</div>
           </div>
-          <div class="stat-pillar" id="pillar-chaos" style="border-color:rgba(255,0,110,0.5);">
-            <div class="stat-pillar-label">🔥 中毒性・カオス</div>
+          <div class="stat-pillar" id="pillar-chaos" style="border-color:rgba(255,0,110,0.55);">
+            <div class="stat-pillar-label">🔥 中毒性</div>
             <div class="stat-pillar-val" id="val-chaos" style="color:#ff4d8d;">${Math.floor(d.stats.chaos).toLocaleString()}</div>
           </div>
         </div>
@@ -979,37 +1001,32 @@
           <div class="progress-track">
             <div class="progress-fill" id="dev-progress-fill" style="width:${d.building ? d.progress : 100}%;"></div>
             <div class="progress-label" id="dev-progress-label">
-              ${d.building ? `AI爆速コーディング中… ${d.progress}%` : `🔥 追加こだわりプロンプト再推論中！！ (${d.contextTokensK}k tokens読込中…)`}
+              ${d.building ? `AI爆速3Dビルド中… ${d.progress}%` : `🔥 こだわり再推論中！！ (${d.contextTokensK}k tokens燃焼中💸)`}
             </div>
           </div>
-          <button class="cta-mega-btn" id="btn-mash-boost" style="width:100%; padding:11px; font-size:1.08rem;">
-            ⚡ ここを連打（またはSpaceキー）でAIに気合いの追加スコア玉を投げ込め！！
+          <button class="cta-mega-btn" id="btn-mash-boost" style="width:100%; padding:9px; font-size:1rem;">
+            ⚡ 連打（またはSpaceキー）で3Dスコア塊を追加投入！！
           </button>
         ` : `
-          <!-- Polish Dilemma Controls -->
           <div class="dilemma-meters">
             <div>
-              <div style="display:flex; justify-content:space-between; font-size:0.82rem; font-weight:800; margin-bottom:4px;">
-                <span>🛠️ 残りの改善余地（こだわるほど減少）</span>
+              <div style="display:flex; justify-content:space-between; font-size:0.78rem; font-weight:800; margin-bottom:3px;">
+                <span>🛠️ 残り改善余地（こだわるほど減少）</span>
                 <strong style="color:#00f5d4;">残り ${d.remainingPotential}%</strong>
               </div>
-              <div class="progress-track" style="height:14px;">
+              <div class="progress-track" style="height:12px;">
                 <div class="progress-fill" style="width:${d.remainingPotential}%; background:linear-gradient(90deg,#00f5d4,#3a86ff);"></div>
               </div>
-              <div style="font-size:0.72rem; color:var(--text-sub); margin-top:3px;">
-                ※改善余地が減ってもスコア自体は必ず伸びますが、1円あたりの効率は悪化します！
-              </div>
             </div>
-
             <div>
-              <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.82rem; font-weight:800; margin-bottom:4px;">
-                <span>🤖 追い込みに使用するAI変更：</span>
-                <span style="color:#ff8fab;">現在コンテキスト長: ${d.contextTokensK.toLocaleString()}k tokens💸</span>
+              <div style="display:flex; justify-content:space-between; font-size:0.78rem; font-weight:800; margin-bottom:3px;">
+                <span>🤖 追い込みAI切替</span>
+                <span style="color:#ff8fab;">コンテキスト: ${d.contextTokensK.toLocaleString()}k tokens💸</span>
               </div>
-              <select id="polish-ai-select" style="width:100%; padding:6px 10px; border-radius:8px; background:#0d0a20; color:#ffd60a; border:1px solid #ffd60a; font-family:var(--font-ui); font-weight:800;">
+              <select id="polish-ai-select" style="width:100%; padding:5px 8px; border-radius:7px; background:#0d0a20; color:#ffd60a; border:1px solid #ffd60a; font-family:var(--font-ui); font-weight:800; font-size:0.8rem;">
                 ${Data.AI_MODELS.map((m) => `
                   <option value="${m.id}" ${m.id === d.aiId ? 'selected' : ''}>
-                    ${m.icon} ${m.name} (出力×${m.powerMult.toFixed(1)})
+                    ${m.icon} ${m.name} (×${m.powerMult.toFixed(1)})
                   </option>
                 `).join('')}
               </select>
@@ -1022,11 +1039,11 @@
               const blocked = state.money < 0 || state.money - c < -Math.max(500000, c * 0.65);
               return `
                 <button class="polish-btn" data-polish="${act.id}" ${blocked ? 'disabled' : ''}>
-                  <div style="font-weight:900; font-size:0.9rem; color:#ffd60a;">${act.icon} ${escapeHtml(act.name)}</div>
-                  <div style="font-size:0.73rem; color:#c4bfe6; margin:3px 0 6px;">${escapeHtml(act.sub)}</div>
-                  <div style="display:flex; justify-content:space-between; align-items:center; font-family:var(--font-pixel); font-size:0.82rem;">
-                    <span style="color:${state.money >= c ? '#ff9e00' : '#ff4d8d'};">💸 消費: ${formatYen(c)}</span>
-                    <span style="color:#00f5d4;">こだわりLv.${d.polishLevel + 1}</span>
+                  <div style="font-weight:900; font-size:0.84rem; color:#ffd60a;">${act.icon} ${escapeHtml(act.name)}</div>
+                  <div style="font-size:0.7rem; color:#dfd9ff; margin:2px 0 4px;">${escapeHtml(act.sub)}</div>
+                  <div style="display:flex; justify-content:space-between; font-family:var(--font-pixel); font-size:0.78rem;">
+                    <span style="color:${state.money >= c ? '#ff9e00' : '#ff4d8d'};">💸 ${formatYen(c)}</span>
+                    <span style="color:#00f5d4;">Lv.${d.polishLevel + 1}</span>
                   </div>
                 </button>
               `;
@@ -1034,7 +1051,7 @@
           </div>
 
           <button class="publish-launch-btn" id="btn-publish-now">
-            🚀 完成！！今すぐPalcaDOPAロビーに公開する！！（追加コスト ¥0）
+            🚀 できた！！今すぐPalcaDOPAへ公開する！！
           </button>
         `}
 
@@ -1045,13 +1062,12 @@
     `;
 
     const mashBtn = document.getElementById('btn-mash-boost');
-    if (mashBtn) {
-      mashBtn.onclick = () => triggerManualMashOrb();
-    }
+    if (mashBtn) mashBtn.onclick = () => triggerManualMashOrb();
 
     const aiSel = document.getElementById('polish-ai-select');
     if (aiSel) {
       aiSel.onchange = (e) => {
+        stopDemoMode();
         Audio.click();
         state.dev.aiId = e.target.value;
         updateHUD();
@@ -1060,12 +1076,18 @@
     }
 
     stage.querySelectorAll('[data-polish]').forEach((btn) => {
-      btn.onclick = () => executePolishPass(btn.dataset.polish);
+      btn.onclick = () => {
+        stopDemoMode();
+        executePolishPass(btn.dataset.polish);
+      };
     });
 
     const pubBtn = document.getElementById('btn-publish-now');
     if (pubBtn) {
-      pubBtn.onclick = () => startLiveViralPhase();
+      pubBtn.onclick = () => {
+        stopDemoMode();
+        startLiveViralPhase();
+      };
     }
   }
 
@@ -1074,12 +1096,11 @@
     const keys = ['fun', 'orig', 'juice', 'chaos'];
     const k = keys[Math.floor(Math.random() * keys.length)];
     const ai = Data.AI_MODELS.find((a) => a.id === state.dev.aiId) || Data.AI_MODELS[0];
-    const bonus = 35 * ai.powerMult * getInitialScoreMult();
-    addScoreOrbBurst(k, bonus, Math.random() < 0.25);
+    addScoreOrbBurst(k, 35 * ai.powerMult * getInitialScoreMult(), Math.random() < 0.25);
   }
 
   // =========================================================================
-  // PHASE 3: LIVE RELEASE -> 1分, 2分, EXPONENTIAL FRENZY & BREATHTAKING LIKES!
+  // PHASE 3: LIVE RELEASE -> 1分, 2分, EXPONENTIAL VIRUS OVERLOAD & BREATHTAKING!
   // =========================================================================
   function startLiveViralPhase() {
     if (!state.dev) return;
@@ -1087,17 +1108,22 @@
     FX.flushOrbs();
     Audio.publishFanfare();
     Audio.setBgm('live');
-    FX.flash('#ffffff', 0.45);
-    FX.shake(10);
+    FX.flash('#ffffff', 0.55);
+    FX.shake(15);
+    FX.slamCutin('📡 PalcaDOPA ロビー公開完了!! 📡');
 
     const d = state.dev;
-    // Ensure totalScore is synced even if a few orbs were still mid-flight
     d.totalScore = Math.max(
       1200,
       Math.round((d.stats.fun + d.stats.orig + d.stats.juice + d.stats.chaos) * d.pitch.bonus)
     );
 
     state.phase = 'live';
+    setTallStage(false);
+    World3D.setPhaseCamera('live');
+    World3D.clearCrowd();
+    setFeverMarquee(true);
+
     state.live = {
       title: d.title,
       pitch: d.pitch,
@@ -1114,14 +1140,13 @@
       pauseTicks: 0,
       finished: false,
       toasts: [
-        { text: `📡 PalcaDOPAロビーに『${d.title}』の看板が設置されました！`, isLike: false }
+        { text: `📡 3Dロビー看板に『${d.title}』が公開されました！`, isLike: false }
       ]
     };
 
-    setSpeech('「頼む……誰か1人でいいから看板をクリックしてくれ……（看板の陰から凝視中）」');
+    setSpeech('「看板を出したぞ…！最初の1人、入ってくれ…1分だけでも遊んでくれ…！！」');
     renderLiveView();
 
-    // High-tempo simulation loop (100ms base tick)
     const scoreFactor = Math.max(1, Math.pow(d.totalScore / 3500, 0.85)) * getViralExpBoost();
 
     activeInterval = setInterval(() => {
@@ -1130,8 +1155,6 @@
         return;
       }
       const L = state.live;
-
-      // Brief cinematic slow-mo during first Breathtaking Like!
       if (L.pauseTicks > 0) {
         L.pauseTicks--;
         return;
@@ -1140,82 +1163,91 @@
       const dt = state.speed2x ? 0.22 : 0.11;
       L.elapsed += dt;
 
-      // Carefully choreographed curve:
-      // 0..1.0s: 0 min -> first player enters!
-      // ~1.8s: hits 1分!
-      // ~3.3s: hits 2分!
-      // 3.3s..14.5s: Exponential explosion 2^(t)!!
       if (L.elapsed < 0.9) {
         L.ccu = 1;
         L.playMinutes = 0;
       } else if (L.elapsed < 2.1) {
-        L.ccu = 1 + Math.floor(L.elapsed);
+        L.ccu = 2;
         L.playMinutes = 1;
       } else if (L.elapsed < 3.5) {
-        L.ccu = 3 + Math.floor(L.elapsed * 2);
+        L.ccu = 5;
         L.playMinutes = 2;
       } else {
-        const expTime = L.elapsed - 3.5; // 0 .. 11.0
-        const rawExp = 2 * Math.pow(2.22, expTime * (0.95 + Math.min(1.1, Math.log10(scoreFactor + 1) * 0.45)));
+        const expTime = L.elapsed - 3.5;
+        const rawExp = 2 * Math.pow(2.25, expTime * (0.95 + Math.min(1.1, Math.log10(scoreFactor + 1) * 0.45)));
         L.playMinutes = Math.max(L.playMinutes + 1, Math.floor(rawExp * Math.sqrt(scoreFactor)));
         L.ccu = Math.max(L.ccu, Math.floor(Math.pow(L.playMinutes, 0.62) * 1.4));
-        FX.setSpeedLines(Math.min(1, expTime / 8.5));
+        const chaosLv = Math.min(1.4, 0.5 + expTime / 7.5);
+        FX.setSpeedLines(Math.min(1, expTime / 7.5));
+        World3D.setChaosLevel(chaosLv);
       }
 
-      // First player enter ping
       if (L.elapsed >= 0.85 && L.toasts.length === 1) {
         Audio.notifyPing(1);
-        pushLiveToast('🔔 ピロン♪ 平原から『通りすがりのプレイヤー』が入室しました！！', false);
+        World3D.spawnPlayerCrowd(2);
+        pushLiveToast('🔔 ピロン♪ 3D平原から最初のプレイヤーが看板に駆け寄ってきました！！', false);
       }
 
-      // Check Playtime Milestones (1分 -> 2分 -> 4分 -> 8分 -> ... -> 100万分!)
+      // Check 1分 -> 2分 -> 4分 -> 8分 -> Exponential Milestones!
       while (
         L.milestoneIdx + 1 < Data.PLAYTIME_MILESTONES.length &&
         L.playMinutes >= Data.PLAYTIME_MILESTONES[L.milestoneIdx + 1].min
       ) {
         L.milestoneIdx++;
         const ms = Data.PLAYTIME_MILESTONES[L.milestoneIdx];
-        triggerMilestoneSpectacle(ms);
+        triggerMilestoneVirusSpectacle(ms);
       }
 
-      // Random player live comments
-      if (L.elapsed > 2.2 && Math.random() < (state.speed2x ? 0.36 : 0.22)) {
+      if (L.elapsed > 2.2 && Math.random() < (state.speed2x ? 0.38 : 0.24)) {
         const cmt = Data.PLAYER_COMMENTS[Math.floor(Math.random() * Data.PLAYER_COMMENTS.length)];
         Audio.notifyPing(Math.max(1, L.milestoneIdx));
         pushLiveToast(`💬 プレイヤー: ${cmt}`, false);
       }
 
-      // ✨ B R E A T H T A K I N G ✨ FIRST LIKE GUARANTEED around ~5.8s!
+      // ✨ BREATHTAKING ✨ First Like!
       if (!L.firstBreathtakingDone && L.elapsed >= 5.6) {
         L.firstBreathtakingDone = true;
         triggerLikeBreathtaking(true, 1);
-      } else if (L.firstBreathtakingDone && L.elapsed > 7.2 && Math.random() < 0.22) {
-        // Cascading follow-up Likes!
+      } else if (L.firstBreathtakingDone && L.elapsed > 7.2 && Math.random() < 0.24) {
         const batch = Math.max(1, Math.floor(Math.pow(L.playMinutes, 0.36) * (0.3 + Math.random() * 0.7)));
         triggerLikeBreathtaking(false, batch);
       }
 
       refreshLiveCountersDOM();
 
-      // Climax -> Move to 3億円 Jackpot Payout!
-      if (L.elapsed >= 14.2 && !L.finished) {
+      if (L.elapsed >= 13.8 && !L.finished) {
         L.finished = true;
         clearPhaseTimers();
-        setTimeout(() => startPayoutPhase(), 750);
+        setTimeout(() => startPayoutPhase(), 650);
       }
     }, 100);
   }
 
-  function triggerMilestoneSpectacle(ms) {
+  function triggerMilestoneVirusSpectacle(ms) {
     Audio.milestoneBoom(ms.tier);
-    FX.shake(4 + ms.tier * 1.4);
-    FX.flash(ms.tier % 2 === 0 ? '#ffd60a' : '#00f5d4', Math.min(0.42, 0.14 + ms.tier * 0.025));
+    FX.shake(8 + ms.tier * 2.2);
+    FX.flash(ms.tier % 2 === 0 ? '#ffd60a' : '#ff006e', Math.min(0.55, 0.18 + ms.tier * 0.03));
+
+    // Spawn 3D Chibi Crowd running into the yard + 3D Trophy Cubes!
+    World3D.spawnPlayerCrowd(Math.min(5, 1 + Math.ceil(ms.tier * 0.5)));
+    for (let k = 0; k < Math.min(8, ms.tier + 1); k++) {
+      World3D.throw3DScoreCube(['fun', 'orig', 'juice', 'chaos'][k % 4], true);
+    }
+
+    // UNLEASH VIRUS-INFECTED PC CASCADE POPUPS & CUT-INS!!
+    FX.spawnVirusCascade(Math.min(9, 2 + Math.floor(ms.tier * 0.7)), `${ms.title} — ${ms.sub}`);
+    if (ms.tier === 1 || ms.tier === 2 || ms.tier % 3 === 0) {
+      FX.slamCutin(ms.title);
+    }
+    if (ms.tier >= 4) {
+      FX.spawnEmojiTornado(8 + ms.tier * 2);
+    }
 
     const cx = window.innerWidth * (0.25 + Math.random() * 0.5);
-    const cy = window.innerHeight * (0.28 + Math.random() * 0.3);
-    FX.spawnShockwave(cx, cy, '#ffd60a', 140 + ms.tier * 22, 5);
-    FX.spawnBurst(cx, cy, 18 + ms.tier * 4, null, 260 + ms.tier * 25);
-    FX.spawnFloatingText(cx, cy, ms.title, '#ffd60a', 1.15 + Math.min(0.5, ms.tier * 0.05));
+    const cy = window.innerHeight * (0.25 + Math.random() * 0.3);
+    FX.spawnShockwave(cx, cy, '#ffd60a', 170 + ms.tier * 26, 6);
+    FX.spawnBurst(cx, cy, 24 + ms.tier * 5, null, 320 + ms.tier * 28);
+    FX.spawnFloatingText(cx, cy, ms.title, '#ffd60a', 1.25 + Math.min(0.6, ms.tier * 0.06));
 
     setSpeech(`「${ms.sub}」`);
 
@@ -1238,10 +1270,9 @@
     L.likeMult = +(1 + Math.log2(L.likes + 1) * 0.55).toFixed(2);
 
     if (isFirstCinematic) {
-      // Pause live timer briefly for dramatic emotional impact!
-      L.pauseTicks = state.speed2x ? 8 : 16;
+      L.pauseTicks = state.speed2x ? 8 : 17;
       Audio.breathtaking(true);
-      FX.triggerBreathtaking(2.5);
+      FX.triggerBreathtaking(2.6);
 
       const overlay = document.getElementById('breathtaking-overlay');
       const quoteEl = document.getElementById('breathtaking-quote');
@@ -1252,24 +1283,24 @@
         if (breathtakingHideTimer) clearTimeout(breathtakingHideTimer);
         breathtakingHideTimer = setTimeout(() => {
           overlay.classList.remove('visible');
-        }, 2350);
+        }, 2400);
       }
-      pushLiveToast('❤️✨ B R E A T H T A K I N G !! 最初の「いいね」がつきました！！（収益倍率急上昇！）', true);
-      setSpeech('「あっ……！！誰かが『❤️いいね』を押してくれた……！！ゲーム作ってて良かったァァァ（号泣）」');
+      pushLiveToast('❤️✨ B R E A T H T A K I N G !! 奇跡の「いいね」着弾！！全宇宙が感動に震えた！！', true);
+      setSpeech('「あっ……！！誰かが『❤️いいね』を押してくれた……！！Breathtakingすぎる……（感涙）」');
     } else {
       Audio.breathtaking(false);
       const x = window.innerWidth * (0.3 + Math.random() * 0.4);
       const y = window.innerHeight * 0.34;
-      FX.spawnBurst(x, y, 22, ['#ff70a6', '#ffd166', '#ffffff'], 280, 'heart');
-      FX.spawnFloatingText(x, y, `❤️ +${addCount.toLocaleString()} Breathtaking!!`, '#ff70a6', 1.25);
-      pushLiveToast(`❤️ 感動の連鎖！さらに +${addCount.toLocaleString()}件の「いいね」を獲得！！`, true);
+      FX.spawnBurst(x, y, 26, ['#ff70a6', '#ffd166', '#ffffff'], 320, 'heart');
+      FX.spawnFloatingText(x, y, `❤️ +${addCount.toLocaleString()} BREATHTAKING!!`, '#ff70a6', 1.32);
+      pushLiveToast(`❤️ 感動の連鎖！さらに +${addCount.toLocaleString()}件の「いいね」獲得！！`, true);
     }
   }
 
   function pushLiveToast(text, isLike) {
     if (!state.live) return;
     state.live.toasts.unshift({ text, isLike });
-    if (state.live.toasts.length > 18) state.live.toasts.pop();
+    if (state.live.toasts.length > 16) state.live.toasts.pop();
     const box = document.getElementById('live-notif-stream');
     if (box) {
       box.innerHTML = state.live.toasts
@@ -1301,47 +1332,45 @@
       <div class="live-arena">
         <div class="section-header" style="margin-bottom:2px;">
           <div class="section-title">
-            📡 PalcaDOPA 公開ライブ観測モニター：
-            <span style="color:#ffd60a;">『${escapeHtml(L.title)}』</span>
+            📡 ライブ拡散中：<span style="color:#ffd60a;">『${escapeHtml(L.title)}』</span>
           </div>
           <div style="display:flex; gap:8px;">
             <button class="hud-btn ${state.speed2x ? 'highlight' : ''}" id="btn-toggle-2x">
-              ⏩ ${state.speed2x ? '倍速ON中' : '2倍速モード'}
+              ⏩ ${state.speed2x ? '倍速ON' : '2倍速'}
             </button>
-            <button class="hud-btn highlight" id="btn-skip-to-payout">💰 すぐ集金フェイズへ</button>
+            <button class="hud-btn highlight" id="btn-skip-to-payout">💰 すぐ3億集金へ</button>
           </div>
         </div>
 
         <div class="milestone-banner" id="live-milestone-banner">
-          <div id="live-ms-title" style="font-size:1.22rem; font-weight:900; color:#ffd60a;">
-            👀 ロビーの看板前で最初のプレイヤーを待機中…
+          <div id="live-ms-title" style="font-size:1.12rem; font-weight:900; color:#ffd60a;">
+            👀 3Dロビーの看板前で最初のプレイヤーを待機中…
           </div>
-          <div id="live-ms-sub" style="font-size:0.84rem; color:#fff; margin-top:2px;">
-            1分遊んでもらえるか、0秒でブラウザバックされるか…運命の瞬間！
+          <div id="live-ms-sub" style="font-size:0.8rem; color:#fff;">
+            1分 ➔ 2分 ➔ 指数関数ウイルス級バズ突入なるか！？
           </div>
         </div>
 
         <div class="live-counters">
           <div class="live-big-card playtime">
-            <div style="font-size:0.8rem; color:#a8f9ff; font-weight:800;">⏱️ 累計プレイ時間（1分➔2分➔指数爆発！）</div>
+            <div style="font-size:0.75rem; color:#a8f9ff; font-weight:800;">⏱️ 累計プレイ時間</div>
             <div class="live-big-num" id="live-play-min" style="color:#00f5d4;">0 分</div>
           </div>
           <div class="live-big-card">
-            <div style="font-size:0.8rem; color:#ffe57f; font-weight:800;">👥 現在の同時接続アバター数</div>
+            <div style="font-size:0.75rem; color:#ffe57f; font-weight:800;">👥 3D広場同接数</div>
             <div class="live-big-num" id="live-ccu" style="color:#ffd60a;">0 人</div>
           </div>
           <div class="live-big-card likes">
-            <div style="font-size:0.8rem; color:#ffb3d1; font-weight:800;">✨ Breathtaking いいね数</div>
+            <div style="font-size:0.75rem; color:#ffb3d1; font-weight:800;">✨ Breathtaking いいね</div>
             <div class="live-big-num" id="live-likes" style="color:#ff70a6;">❤️ 0</div>
-            <div id="live-like-mult" style="font-size:0.75rem; color:#ffd166; font-weight:800;">感動補正 ×1.00</div>
+            <div id="live-like-mult" style="font-size:0.72rem; color:#ffd166; font-weight:800;">感動補正 ×1.00</div>
           </div>
         </div>
 
-        <button class="cta-mega-btn" id="btn-sns-hype" style="width:100%; padding:10px; font-size:1.05rem;">
-          📣 SNSでエゴサ＆「遊んで！」宣伝連打！！（プレイ時間＆いいね誘発ブースト！）
+        <button class="cta-mega-btn" id="btn-sns-hype" style="width:100%; padding:8px; font-size:0.98rem;">
+          📣 SNSエゴサ＆宣伝連打！！（ウイルス拡散＆プレイ時間倍増ブースト！）
         </button>
 
-        <div style="font-size:0.8rem; font-weight:800; color:var(--text-sub);">🔔 リアルタイム通知ストリーム</div>
         <div class="notif-stream" id="live-notif-stream">
           ${L.toasts.map((t) => `<div class="notif-toast ${t.isLike ? 'like-toast' : ''}">${escapeHtml(t.text)}</div>`).join('')}
         </div>
@@ -1353,47 +1382,31 @@
       state.speed2x = !state.speed2x;
       renderLiveView();
     };
-
     document.getElementById('btn-skip-to-payout').onclick = () => {
+      stopDemoMode();
       Audio.click(true);
-      if (!L.firstBreathtakingDone) {
-        L.playMinutes = Math.max(L.playMinutes, Math.floor(512 * getViralExpBoost()));
-        L.likes = Math.max(1, L.likes + 5);
-        L.likeMult = +(1 + Math.log2(L.likes + 1) * 0.55).toFixed(2);
-      }
       startPayoutPhase();
     };
-
     document.getElementById('btn-sns-hype').onclick = (e) => {
-      Audio.notifyPing(6);
-      const boostMin = Math.max(1, Math.floor(L.playMinutes * 0.22 + 2));
+      Audio.notifyPing(8);
+      const boostMin = Math.max(1, Math.floor(L.playMinutes * 0.25 + 2));
       L.playMinutes += boostMin;
-      L.ccu += Math.max(1, Math.floor(boostMin * 0.2));
-      FX.spawnBurst(e.clientX || window.innerWidth * 0.5, e.clientY || window.innerHeight * 0.55, 16);
-      FX.spawnFloatingText(
-        e.clientX || window.innerWidth * 0.5,
-        (e.clientY || window.innerHeight * 0.55) - 12,
-        `📣 バズ拡散 +${formatCompact(boostMin)}分!!`,
-        '#00f5d4',
-        1.15
-      );
-      if (L.elapsed > 4.2 && Math.random() < 0.35) {
-        triggerLikeBreathtaking(!L.firstBreathtakingDone, Math.max(1, Math.floor(Math.random() * 4 + 1)));
-        L.firstBreathtakingDone = true;
-      }
+      L.ccu += Math.max(1, Math.floor(boostMin * 0.25));
+      World3D.spawnPlayerCrowd(2);
+      FX.spawnVirusCascade(2, 'SNS拡散でロビーの看板前に大行列が発生中！！');
+      FX.spawnBurst(e.clientX || window.innerWidth * 0.5, e.clientY || window.innerHeight * 0.55, 22);
       refreshLiveCountersDOM();
     };
   }
 
   // =========================================================================
-  // PHASE 4: 💰 3億円 JACKPOT MONETIZATION PHASE & IDEA ARCHIVE SAVE!
+  // PHASE 4: 💰 3億円 JACKPOT PAYOUT + 3D GOLD BAR RAIN!
   // =========================================================================
   function startPayoutPhase() {
     clearPhaseTimers();
     if (!state.live) return;
     const L = state.live;
 
-    // Guarantee at least 1 Breathtaking like & solid playtime if skipped super early
     if (L.likes < 1) {
       L.likes = 1;
       L.likeMult = 1.55;
@@ -1402,8 +1415,6 @@
       L.playMinutes = 64 + Math.floor(Math.random() * 64);
     }
 
-    // Tuned so Game #1 lands right around ~3億円 (¥2.5億〜¥3.8億円),
-    // and scales into tens/hundreds of billions as you invest in expensive AIs & studio upgrades!
     const scoreRatio = Math.max(0.55, L.totalScore / 7600);
     const playLog = Math.max(1, Math.log2(L.playMinutes + 2));
     const playBonusYen = Math.round((32000000 + playLog * 4800000) * Math.pow(scoreRatio, 0.85));
@@ -1414,6 +1425,11 @@
     const totalRevenue = Math.round((playBonusYen + qualityYen + likeYen + vcDreamYen) * getRevenueMult());
 
     state.phase = 'payout';
+    setTallStage(false);
+    World3D.setPhaseCamera('payout');
+    World3D.spawn3DGoldShower(50);
+    setFeverMarquee(true);
+
     state.payout = {
       title: L.title,
       pitch: L.pitch,
@@ -1431,14 +1447,16 @@
     };
 
     Audio.setBgm('jackpot');
-    FX.startCoinRain(3400);
-    FX.flash('#ffd60a', 0.4);
-    FX.shake(11);
-    setSpeech('「うおおおお集金フェイズ突入！！謎のプラットフォーム分配金とシリコンバレーマネーが振り込まれるぞおおお！！」');
+    FX.startCoinRain(4000);
+    FX.slamCutin('💰 3億円ドリーム集金タイム 💰');
+    FX.spawnVirusCascade(7, `祝！！口座に +${formatYen(totalRevenue)} の超絶収益が着弾！！`);
+    FX.spawnEmojiTornado(24);
+    FX.flash('#ffd60a', 0.5);
+    FX.shake(18);
+    setSpeech('「空から3Dの金塊が降ってきたぞおおお！！集金フェイズで約3億円の大儲けだァァァ！！」');
 
     renderPayoutView();
 
-    // Slot-machine smooth roll up to ~3億円+!
     let step = 0;
     const maxSteps = 26;
     activeInterval = setInterval(() => {
@@ -1459,7 +1477,14 @@
         state.payout.displayedRevenue = state.payout.totalRevenue;
         if (amtEl) amtEl.textContent = `+${formatYen(state.payout.totalRevenue)}`;
         Audio.jackpotClimax();
-        FX.shake(12);
+        FX.shake(15);
+
+        if (state.demoActive) {
+          scheduleDemo(() => {
+            collectPayout();
+            stopDemoMode();
+          }, 1300);
+        }
       }
     }, 55);
   }
@@ -1474,7 +1499,6 @@
     state.totalLikes += P.likes;
     state.gamesMade += 1;
 
-    // Record in Idea Book & Lobby Ranking!
     state.history.unshift({
       title: P.title,
       routeLabel: P.pitch.routeLabel,
@@ -1494,12 +1518,13 @@
     updateHUD();
 
     Audio.jackpotClimax();
-    FX.startCoinRain(2400);
-    FX.flash('#ffd60a', 0.45);
-    FX.spawnBurst(window.innerWidth * 0.5, window.innerHeight * 0.42, 60, ['#ffd60a', '#00f5d4', '#ff006e', '#ffffff'], 420);
-    FX.spawnFloatingText(window.innerWidth * 0.5, window.innerHeight * 0.3, `💰 +${formatYen(P.totalRevenue)} GET!!`, '#ffd60a', 1.5);
+    World3D.spawn3DGoldShower(45);
+    FX.startCoinRain(3000);
+    FX.spawnEmojiTornado(20);
+    FX.flash('#ffd60a', 0.55);
+    FX.spawnFloatingText(window.innerWidth * 0.5, window.innerHeight * 0.3, `💰 +${formatYen(P.totalRevenue)} GET!!`, '#ffd60a', 1.6);
 
-    setSpeech(`「口座残高 ${formatYen(state.money)} 突破ァァ！！この大金で100連AIスウォームを回して次の神ゲーを作るぞ！！」`);
+    setSpeech(`「所持金 ${formatYen(state.money)} 突破！！この儲かった大金でさらにヤバいAIとゲームを作るぞ！！」`);
     renderPayoutView();
   }
 
@@ -1509,14 +1534,14 @@
     const stage = document.getElementById('stage-panel');
 
     stage.innerHTML = `
-      <div style="display:flex; flex-direction:column; gap:12px;">
+      <div style="display:flex; flex-direction:column; gap:9px;">
         <div class="jackpot-box">
-          <div style="font-size:0.86rem; font-weight:900; color:#00f5d4; letter-spacing:1px;">
+          <div style="font-size:0.8rem; font-weight:900; color:#00f5d4;">
             💰 PalcaDOPA ドリーム集金フェイズ精算書 💰
           </div>
-          <div style="font-size:1.05rem; font-weight:900; margin-top:2px;">
+          <div style="font-size:0.98rem; font-weight:900;">
             『${escapeHtml(P.title)}』
-            <span style="font-size:0.8rem; color:#c4bfe6;">（累計 ${P.playMinutes.toLocaleString()}分プレイ / ❤️${P.likes.toLocaleString()} いいね）</span>
+            <span style="font-size:0.76rem; color:#dfd9ff;">（累計 ${P.playMinutes.toLocaleString()}分プレイ / ❤️${P.likes.toLocaleString()} いいね）</span>
           </div>
 
           <div class="jackpot-amount" id="jackpot-rolling-amount">
@@ -1524,68 +1549,40 @@
           </div>
 
           <div class="breakdown-grid">
-            <div class="breakdown-item">
-              <div style="color:#00f5d4; font-weight:800;">⏱️ プレイ時間中毒還元</div>
-              <div style="font-family:var(--font-pixel); font-size:1rem; color:#fff;">${formatYen(P.playBonusYen)}</div>
-            </div>
-            <div class="breakdown-item">
-              <div style="color:#ffd60a; font-weight:800;">🏆 完成度＆シナジー評価</div>
-              <div style="font-family:var(--font-pixel); font-size:1rem; color:#fff;">${formatYen(P.qualityYen)}</div>
-            </div>
-            <div class="breakdown-item">
-              <div style="color:#ff70a6; font-weight:800;">❤️ Breathtaking感動報酬</div>
-              <div style="font-family:var(--font-pixel); font-size:1rem; color:#fff;">${formatYen(P.likeYen)}</div>
-            </div>
-            <div class="breakdown-item">
-              <div style="color:#a855f7; font-weight:800;">🦄 謎のVC「未来枠」投げ銭</div>
-              <div style="font-family:var(--font-pixel); font-size:1rem; color:#fff;">${formatYen(P.vcDreamYen)}</div>
-            </div>
+            <div class="breakdown-item"><span style="color:#00f5d4;font-weight:800;">⏱️ プレイ時間還元</span><br><strong>${formatYen(P.playBonusYen)}</strong></div>
+            <div class="breakdown-item"><span style="color:#ffd60a;font-weight:800;">🏆 完成度評価</span><br><strong>${formatYen(P.qualityYen)}</strong></div>
+            <div class="breakdown-item"><span style="color:#ff70a6;font-weight:800;">❤️ いいね感動報酬</span><br><strong>${formatYen(P.likeYen)}</strong></div>
+            <div class="breakdown-item"><span style="color:#a855f7;font-weight:800;">🦄 謎のVC未来枠</span><br><strong>${formatYen(P.vcDreamYen)}</strong></div>
           </div>
 
           ${!P.collected ? `
-            <button class="cta-mega-btn" id="btn-collect-cash" style="width:100%; max-width:560px;">
+            <button class="cta-mega-btn" id="btn-collect-cash" style="width:100%; max-width:520px; padding:10px 24px;">
               💰 ガッポリ集金して懐に入れる！！
             </button>
           ` : `
-            <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
-              <button class="cta-mega-btn" id="btn-next-game" style="padding:12px 26px; font-size:1.12rem;">
+            <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+              <button class="cta-mega-btn" id="btn-next-game" style="padding:10px 22px; font-size:1.05rem;">
                 🎮 儲かった金で次のゲームを作る！！
               </button>
-              <button class="hud-btn highlight" id="btn-payout-upgrade" style="padding:12px 18px; font-size:0.95rem;">
-                🛠️ 工房を魔改造アップグレード
+              <button class="hud-btn highlight" id="btn-payout-upgrade" style="padding:10px 15px;">
+                🛠️ 工房アップグレード
               </button>
-              <button class="hud-btn" id="btn-payout-ranking" style="padding:12px 18px; font-size:0.95rem;">
-                🏆 ロビー順位を確認
+              <button class="copy-prompt-btn" id="btn-copy-current-prompt" style="padding:10px 15px;">
+                📋 この神企画プロンプトをコピー
               </button>
             </div>
           `}
-        </div>
-
-        <!-- Genuine Game Design Inspiration Takeaway Card! -->
-        <div class="pitch-preview-box" style="margin-bottom:0;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-            <div>
-              <strong style="color:#ffd60a; font-size:0.95rem;">💡 今回の創発ゲーム企画書（本家 Palcade.ai で実際に作ったら絶対楽しいかも！？）</strong>
-            </div>
-            <button class="copy-prompt-btn" id="btn-copy-current-prompt">
-              📋 本家Palcade用プロンプトをコピー
-            </button>
-          </div>
-          <div class="pitch-grid">
-            <div class="pitch-item">
-              <strong style="color:#00f5d4;">コアループ案：</strong><br>${escapeHtml(P.pitch.coreLoop)}
-            </div>
-            <div class="pitch-item hook">
-              <strong style="color:#ffd60a;">マルチ＆配信フック：</strong><br>${escapeHtml(P.pitch.palcadeHook)}
-            </div>
-          </div>
         </div>
       </div>
     `;
 
     const collectBtn = document.getElementById('btn-collect-cash');
-    if (collectBtn) collectBtn.onclick = () => collectPayout();
-
+    if (collectBtn) {
+      collectBtn.onclick = () => {
+        stopDemoMode();
+        collectPayout();
+      };
+    }
     const nextBtn = document.getElementById('btn-next-game');
     if (nextBtn) {
       nextBtn.onclick = () => {
@@ -1593,7 +1590,6 @@
         goPlan();
       };
     }
-
     const upgBtn = document.getElementById('btn-payout-upgrade');
     if (upgBtn) {
       upgBtn.onclick = () => {
@@ -1601,25 +1597,16 @@
         openModal('upgrade');
       };
     }
-
-    const rankBtn = document.getElementById('btn-payout-ranking');
-    if (rankBtn) {
-      rankBtn.onclick = () => {
-        Audio.click();
-        openModal('ranking');
-      };
+    const copyBtn = document.getElementById('btn-copy-current-prompt');
+    if (copyBtn) {
+      copyBtn.onclick = () => copyTextSafe(P.pitch.palcadePrompt);
     }
-
-    document.getElementById('btn-copy-current-prompt').onclick = () => {
-      copyTextSafe(P.pitch.palcadePrompt);
-    };
   }
 
-  // Reliable clipboard copy inside sandboxed iframes (Palcade.ai safe!)
   function copyTextSafe(text) {
     Audio.click(true);
     const doneToast = () => {
-      FX.spawnFloatingText(window.innerWidth * 0.5, window.innerHeight * 0.5, '📋 企画プロンプトをコピーしました！！', '#00f5d4', 1.25);
+      FX.spawnFloatingText(window.innerWidth * 0.5, window.innerHeight * 0.5, '📋 本家Palcade用プロンプトをコピーしました！！', '#00f5d4', 1.3);
     };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(doneToast).catch(() => fallbackCopy(text, doneToast));
@@ -1644,21 +1631,16 @@
   }
 
   // =========================================================================
-  // MODALS: WORKSHOP UPGRADES / EMERGENT IDEA BOOK / LOBBY LEADERBOARD
+  // MODALS
   // =========================================================================
   function openModal(type) {
     const backdrop = document.getElementById('modal-backdrop');
     const content = document.getElementById('modal-content');
     if (!backdrop || !content) return;
     backdrop.classList.add('open');
-
-    if (type === 'upgrade') {
-      renderUpgradeModal(content);
-    } else if (type === 'ideas') {
-      renderIdeasModal(content);
-    } else if (type === 'ranking') {
-      renderRankingModal(content);
-    }
+    if (type === 'upgrade') renderUpgradeModal(content);
+    else if (type === 'ideas') renderIdeasModal(content);
+    else if (type === 'ranking') renderRankingModal(content);
   }
 
   function closeModal() {
@@ -1669,60 +1651,46 @@
   function renderUpgradeModal(container) {
     container.innerHTML = `
       <div class="section-header">
-        <div class="section-title">🛠️ PalcaDOPA 工房アップグレード（所持金: <span style="color:#ffd60a;">${formatYen(state.money)}</span>）</div>
+        <div class="section-title">🛠️ 3D工房アップグレード（所持金: <span style="color:#ffd60a;">${formatYen(state.money)}</span>）</div>
         <button class="hud-btn" id="modal-close-btn">✕ 閉じる</button>
       </div>
-      <p style="font-size:0.82rem; color:var(--text-sub); margin-bottom:12px;">
-        集金フェイズで稼いだ3億円を工房設備に再投資しよう！設備が育つほど次世代AIの出力スコアと集金桁数がインフレします！
-      </p>
-      <div style="display:flex; flex-direction:column; gap:9px;">
+      <div style="display:flex; flex-direction:column; gap:8px;">
         ${Data.WORKSHOP_UPGRADES.map((u) => {
           const lv = state.upgrades[u.id] || 0;
           const isMax = lv >= u.maxLv;
           const price = Math.round(u.basePrice * Math.pow(u.priceScale, lv));
           const canBuy = !isMax && state.money >= price;
           return `
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; background:rgba(26,20,56,0.9); border:1px solid rgba(255,255,255,0.18); border-radius:12px; padding:10px 14px; flex-wrap:wrap;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; background:rgba(26,20,56,0.92); border:1px solid rgba(255,255,255,0.18); border-radius:12px; padding:10px 14px; flex-wrap:wrap;">
               <div style="flex:1; min-width:220px;">
-                <div style="font-weight:900; font-size:0.95rem;">
-                  ${u.icon} ${escapeHtml(u.name)}
-                  <span style="color:#00f5d4; margin-left:6px;">Lv.${lv} / ${u.maxLv}</span>
+                <div style="font-weight:900; font-size:0.92rem;">
+                  ${u.icon} ${escapeHtml(u.name)} <span style="color:#00f5d4;">Lv.${lv}/${u.maxLv}</span>
                 </div>
-                <div style="font-size:0.78rem; color:#c4bfe6; margin-top:3px;">${escapeHtml(u.desc)}</div>
+                <div style="font-size:0.76rem; color:#dfd9ff;">${escapeHtml(u.desc)}</div>
               </div>
-              <button class="hud-btn ${canBuy ? 'highlight' : ''}" data-buy-upg="${u.id}" ${!canBuy ? 'disabled style="opacity:0.45;cursor:not-allowed;"' : 'style="padding:9px 16px;font-size:0.88rem;"'}>
-                ${isMax ? '👑 MAX達成' : `💰 強化する (${formatYen(price)})`}
+              <button class="hud-btn ${canBuy ? 'highlight' : ''}" data-buy-upg="${u.id}" ${!canBuy ? 'disabled style="opacity:0.45;"' : 'style="padding:8px 14px;"'}>
+                ${isMax ? '👑 MAX' : `💰 強化 (${formatYen(price)})`}
               </button>
             </div>
           `;
         }).join('')}
       </div>
     `;
-
-    document.getElementById('modal-close-btn').onclick = () => {
-      Audio.click();
-      closeModal();
-    };
-
+    document.getElementById('modal-close-btn').onclick = () => { Audio.click(); closeModal(); };
     container.querySelectorAll('[data-buy-upg]').forEach((btn) => {
       btn.onclick = () => {
         const u = Data.WORKSHOP_UPGRADES.find((x) => x.id === btn.dataset.buyUpg);
         if (!u) return;
         const lv = state.upgrades[u.id] || 0;
-        if (lv >= u.maxLv) return;
         const price = Math.round(u.basePrice * Math.pow(u.priceScale, lv));
-        if (state.money < price) return;
-
+        if (lv >= u.maxLv || state.money < price) return;
         state.money -= price;
         state.upgrades[u.id] = lv + 1;
         saveGame();
         updateHUD();
         Audio.publishFanfare();
-        FX.spawnBurst(window.innerWidth * 0.5, window.innerHeight * 0.5, 32);
-        FX.spawnFloatingText(window.innerWidth * 0.5, window.innerHeight * 0.42, `🛠️ ${u.name} Lv.${lv + 1}!!`, '#00f5d4', 1.25);
+        FX.spawnBurst(window.innerWidth * 0.5, window.innerHeight * 0.5, 36);
         renderUpgradeModal(container);
-        if (state.phase === 'dev') renderDevView();
-        if (state.phase === 'plan') renderPlanView();
       };
     });
   }
@@ -1730,40 +1698,28 @@
   function renderIdeasModal(container) {
     container.innerHTML = `
       <div class="section-header">
-        <div class="section-title">💡 創発ゲームアイデア帳（これまでに生み出した企画: ${state.history.length}本）</div>
+        <div class="section-title">💡 創発ゲームアイデア帳 (${state.history.length}本)</div>
         <button class="hud-btn" id="modal-close-btn">✕ 閉じる</button>
       </div>
-      <p style="font-size:0.82rem; color:var(--text-sub); margin-bottom:12px;">
-        遊んでいるうちに生まれた「これ本当にPalcadeで作ったら面白そう！」な企画アーカイブです。ワンタップでプロンプトをコピーできます！
-      </p>
-      ${state.history.length === 0 ? `
-        <div style="padding:28px; text-align:center; color:var(--text-sub);">
-          まだ公開したゲームがありません！まずは1本作って公開してみよう！
-        </div>
-      ` : `
-        <div style="display:flex; flex-direction:column; gap:10px;">
+      ${state.history.length === 0 ? `<div style="padding:24px;text-align:center;">まだ公開作がありません！</div>` : `
+        <div style="display:flex; flex-direction:column; gap:9px;">
           ${state.history.map((g, idx) => `
-            <div style="background:rgba(26,20,56,0.92); border:1px solid rgba(255,214,10,0.35); border-radius:12px; padding:12px 14px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+            <div style="background:rgba(26,20,56,0.92); border:1px solid rgba(255,214,10,0.38); border-radius:12px; padding:11px 14px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:5px;">
                 <div>
-                  <strong style="color:#ffd60a; font-size:0.98rem;">『${escapeHtml(g.title)}』</strong>
-                  <span style="font-size:0.74rem; color:#00f5d4; margin-left:6px;">スコア ${g.totalScore.toLocaleString()} / 収益 ${formatYen(g.revenue)}</span>
+                  <strong style="color:#ffd60a;">『${escapeHtml(g.title)}』</strong>
+                  <span style="font-size:0.74rem; color:#00f5d4; margin-left:6px;">収益 ${formatYen(g.revenue)}</span>
                 </div>
-                <button class="copy-prompt-btn" data-copy-idea="${idx}">📋 プロンプトをコピー</button>
+                <button class="copy-prompt-btn" data-copy-idea="${idx}">📋 本家Palcade用プロンプトをコピー</button>
               </div>
-              <div style="font-size:0.8rem; color:#fff; line-height:1.45; margin-bottom:4px;">${escapeHtml(g.coreLoop)}</div>
-              <div style="font-size:0.76rem; color:#ffe57f;">🎪 ${escapeHtml(g.palcadeHook)}</div>
+              <div style="font-size:0.78rem; margin-bottom:3px;">${escapeHtml(g.coreLoop)}</div>
+              <div style="font-size:0.74rem; color:#ffe57f;">🎪 ${escapeHtml(g.palcadeHook)}</div>
             </div>
           `).join('')}
         </div>
       `}
     `;
-
-    document.getElementById('modal-close-btn').onclick = () => {
-      Audio.click();
-      closeModal();
-    };
-
+    document.getElementById('modal-close-btn').onclick = () => { Audio.click(); closeModal(); };
     container.querySelectorAll('[data-copy-idea]').forEach((btn) => {
       btn.onclick = () => {
         const item = state.history[Number(btn.dataset.copyIdea)];
@@ -1782,24 +1738,23 @@
       isRival: false
     }));
     const merged = [...Data.INITIAL_RIVALS, ...playerEntries].sort((a, b) => b.score - a.score);
-
     container.innerHTML = `
       <div class="section-header">
         <div class="section-title">🏆 PalcaDOPA ロビー総合ランキング</div>
         <div style="display:flex; gap:8px;">
-          <button class="hud-btn" id="btn-reset-save" style="border-color:rgba(255,0,110,0.5); color:#ff8fab;">🗑️ データ初期化</button>
+          <button class="hud-btn" id="btn-reset-save" style="color:#ff8fab;">🗑️ 初期化</button>
           <button class="hud-btn" id="modal-close-btn">✕ 閉じる</button>
         </div>
       </div>
-      <div style="display:flex; flex-direction:column; gap:7px;">
+      <div style="display:flex; flex-direction:column; gap:6px;">
         ${merged.slice(0, 15).map((row, idx) => `
-          <div style="display:flex; justify-content:space-between; align-items:center; padding:9px 13px; border-radius:10px; background:${row.isRival ? 'rgba(20,16,44,0.85)' : 'linear-gradient(90deg, rgba(255,214,10,0.22), rgba(0,245,212,0.18))'}; border:1px solid ${row.isRival ? 'rgba(255,255,255,0.12)' : '#ffd60a'}; flex-wrap:wrap; gap:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border-radius:10px; background:${row.isRival ? 'rgba(20,16,44,0.85)' : 'linear-gradient(90deg, rgba(255,214,10,0.24), rgba(0,245,212,0.2))'}; border:1px solid ${row.isRival ? 'rgba(255,255,255,0.12)' : '#ffd60a'}; flex-wrap:wrap; gap:6px;">
             <div>
-              <strong style="font-family:var(--font-pixel); color:${idx < 3 ? '#ffd60a' : '#fff'}; margin-right:8px;">#${idx + 1}</strong>
+              <strong style="font-family:var(--font-pixel); color:#ffd60a; margin-right:6px;">#${idx + 1}</strong>
               <strong>『${escapeHtml(row.title)}』</strong>
-              <span style="font-size:0.76rem; color:#c4bfe6; margin-left:6px;">by ${escapeHtml(row.author)}</span>
+              <span style="font-size:0.74rem; color:#dfd9ff; margin-left:6px;">by ${escapeHtml(row.author)}</span>
             </div>
-            <div style="font-family:var(--font-pixel); font-size:0.84rem; display:flex; gap:12px;">
+            <div style="font-family:var(--font-pixel); font-size:0.82rem; display:flex; gap:10px;">
               <span style="color:#00f5d4;">SCORE: ${row.score.toLocaleString()}</span>
               <span style="color:#ffe57f;">⏱️ ${formatCompact(row.playtime)}分</span>
               <span style="color:#ff70a6;">❤️ ${formatCompact(row.likes)}</span>
@@ -1808,14 +1763,9 @@
         `).join('')}
       </div>
     `;
-
-    document.getElementById('modal-close-btn').onclick = () => {
-      Audio.click();
-      closeModal();
-    };
-
+    document.getElementById('modal-close-btn').onclick = () => { Audio.click(); closeModal(); };
     document.getElementById('btn-reset-save').onclick = () => {
-      if (confirm('セーブデータ（所持金・工房強化・アイデア帳）を初期化して最初から遊びますか？')) {
+      if (confirm('セーブデータを初期化しますか？')) {
         localStorage.removeItem(SAVE_KEY);
         window.location.reload();
       }
@@ -1823,21 +1773,13 @@
   }
 
   // =========================================================================
-  // BOOTSTRAP & GLOBAL LISTENERS
+  // BOOT
   // =========================================================================
   function boot() {
     loadSave();
+    World3D.mount('world3d-container');
     FX.mount('fx-canvas');
 
-    // Unlock Web Audio on first user interaction
-    const unlockOnce = () => {
-      Audio.init();
-      if (Audio.bgmMode === 'none') Audio.setBgm('studio');
-    };
-    window.addEventListener('pointerdown', unlockOnce, { once: true });
-    window.addEventListener('keydown', unlockOnce, { once: true });
-
-    // Spacebar mash support during AI coding sprint!
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Space' && state.phase === 'dev' && state.dev && (state.dev.building || state.dev.polishing)) {
         e.preventDefault();
@@ -1845,32 +1787,34 @@
       }
     });
 
-    // Top HUD Button bindings
     document.getElementById('brand-home-btn').onclick = () => {
+      stopDemoMode();
       Audio.click();
       goHome();
     };
-    document.getElementById('hud-btn-upgrade').onclick = () => {
+    document.getElementById('btn-stop-demo').onclick = () => {
+      stopDemoMode();
       Audio.click();
-      openModal('upgrade');
     };
-    document.getElementById('hud-btn-ideas').onclick = () => {
-      Audio.click();
-      openModal('ideas');
-    };
-    document.getElementById('hud-btn-ranking').onclick = () => {
-      Audio.click();
-      openModal('ranking');
-    };
+    document.getElementById('hud-btn-upgrade').onclick = () => { Audio.click(); openModal('upgrade'); };
+    document.getElementById('hud-btn-ideas').onclick = () => { Audio.click(); openModal('ideas'); };
+    document.getElementById('hud-btn-ranking').onclick = () => { Audio.click(); openModal('ranking'); };
+
+    // Default sound is STRICTLY OFF! Only toggling this button turns on the loud synth!
     document.getElementById('hud-btn-mute').onclick = (e) => {
       const muted = Audio.toggleMute();
-      e.currentTarget.textContent = muted ? '🔇 音OFF' : '🔊 音ON';
+      e.currentTarget.textContent = muted ? '🔇 爆音SE: OFF (※注意)' : '🔊 爆音狂乱ON!!';
+      e.currentTarget.classList.toggle('sound-off', muted);
+      e.currentTarget.classList.toggle('sound-on', !muted);
     };
+
     document.getElementById('hud-btn-fx').onclick = (e) => {
       Audio.click();
       const reduced = FX.toggleReduced();
-      e.currentTarget.textContent = reduced ? '🌿 演出控えめ' : '⚡ 脳汁MAX';
+      e.currentTarget.textContent = reduced ? '🌿 演出:セーフ' : '☢️ 演出:ウイルスMAX';
+      if (reduced) setFeverMarquee(false);
     };
+
     document.getElementById('modal-backdrop').onclick = (e) => {
       if (e.target.id === 'modal-backdrop') {
         Audio.click();
@@ -1879,6 +1823,11 @@
     };
 
     goHome();
+
+    // Auto-trigger demo if ?demo=1 is passed!
+    if (window.location.search.includes('demo=1')) {
+      setTimeout(() => startDemoMode(), 600);
+    }
   }
 
   if (document.readyState === 'loading') {

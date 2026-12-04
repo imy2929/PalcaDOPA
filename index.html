@@ -3,13 +3,44 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>PalcaDOPA 〜AI爆速ゲーム発展＆脳汁3億円狂騒曲〜</title>
-  <meta name="description" content="PalcaDOPAの開発者になってAIで爆速ゲーム制作！1分・2分・指数関数通知ラッシュとBreathtakingいいね演出で3億円稼ぐドーパミン開発シミュレーター" />
+  <title>PalcaDOPA 3D 〜AI爆速ゲーム発展＆脳汁3億円狂騒曲〜</title>
+  <meta name="description" content="3Dジオラマ空間でAIゲーム開発！ウイルス汚染級のド派手演出とBreathtakingいいねで3億円稼ぐドーパミン開発シム" />
   <link rel="stylesheet" href="./style.css" />
+  <!-- Three.js WebGL Engine (CDN + Fallback) -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script>
+    if (typeof THREE === 'undefined') {
+      document.write('<script src="https://unpkg.com/three@0.160.0/build/three.min.js"><\/script>');
+    }
+  </script>
 </head>
 <body>
-  <!-- Full-Screen Dopamine Particle & Breathtaking God-Ray Layer -->
+  <!-- Layer 0: Full-Screen Three.js 3D Auto-Scavenger-Style Diorama -->
+  <div id="world3d-container" aria-label="PalcaDOPA 3D 工房ヤード"></div>
+
+  <!-- Layer 1: Hazard Fever Marquee Tapes -->
+  <div id="fever-marquee-top" class="fever-marquee top">
+    <div class="fever-marquee-track">
+      🚨 DOPA OVERLOAD!! 脳汁致死量警報発令中!! 🎰 777 ULTRA FEVER!! ⚡ 1分突破 ➔ 2分突破 ➔ 指数関数バグインフレ突入!! 💰 3億円確定演出!! 🚨 DOPA OVERLOAD!! 脳汁致死量警報発令中!! 🎰 777 ULTRA FEVER!! ⚡
+    </div>
+  </div>
+  <div id="fever-marquee-bottom" class="fever-marquee bottom">
+    <div class="fever-marquee-track">
+      🦠 WARNING: DOPAMINE.EXE INFECTED!! 🔥 GPU温度 9,800℃ 突破!! ❤️ BREATHTAKING LIKE DETECTED!! 💎 札束の滝が止まらない!! 🦠 WARNING: DOPAMINE.EXE INFECTED!! 🔥 GPU温度 9,800℃ 突破!!
+    </div>
+  </div>
+
+  <!-- Layer 2: Cascading Fake Virus Popup Windows (pointer-events: none) -->
+  <div id="virus-popup-layer" aria-hidden="true"></div>
+
+  <!-- Layer 3: Full-Screen 2D Particle / Glitch / Pachinko Cut-in Canvas -->
   <canvas id="fx-canvas"></canvas>
+
+  <!-- Demo Autoplay Indicator Pill -->
+  <div id="demo-banner-pill" class="demo-banner-pill">
+    <span>🎬 自動デモプレイ実演中！！</span>
+    <button id="btn-stop-demo" class="hud-btn" style="padding:3px 10px; font-size:0.74rem;">⏹ 停止して自分で遊ぶ</button>
+  </div>
 
   <!-- ✨ B R E A T H T A K I N G ✨ Heavenly Like Overlay -->
   <div id="breathtaking-overlay" class="breathtaking-overlay" aria-hidden="true">
@@ -20,12 +51,12 @@
     </div>
   </div>
 
-  <!-- Main App Shell -->
+  <!-- Layer 4: Floating Interactive UI Shell over 3D World -->
   <div id="app-shell">
     <!-- Top HUD Bar -->
     <header class="hud-bar">
       <div class="hud-brand">
-        <div id="brand-home-btn" class="brand-logo" title="工房トップへ戻る">🕹️ PalcaDOPA</div>
+        <div id="brand-home-btn" class="brand-logo" title="工房トップへ戻る">🕹️ PalcaDOPA 3D</div>
         <span id="hud-rank" class="creator-rank-pill">🌱 平原の迷子ルーキー</span>
       </div>
 
@@ -42,59 +73,36 @@
         <button id="hud-btn-upgrade" class="hud-btn highlight">🛠️ 工房強化</button>
         <button id="hud-btn-ideas" class="hud-btn">💡 アイデア帳 (<span id="hud-idea-count">0</span>)</button>
         <button id="hud-btn-ranking" class="hud-btn">🏆 順位表</button>
-        <button id="hud-btn-fx" class="hud-btn">⚡ 脳汁MAX</button>
-        <button id="hud-btn-mute" class="hud-btn">🔊 音ON</button>
+        <button id="hud-btn-fx" class="hud-btn">☢️ 演出:ウイルスMAX</button>
+        <!-- STRICTLY OFF BY DEFAULT per user request! -->
+        <button id="hud-btn-mute" class="hud-btn sound-off">🔇 爆音SE: OFF (※注意)</button>
       </div>
     </header>
 
-    <!-- Kairosoft-Inspired Animated PalcaDOPA Workshop Diorama -->
-    <section class="studio-diorama" aria-label="PalcaDOPA 開発工房ジオラマ">
-      <div class="diorama-zone">
-        <div class="prop-card">
-          <div class="prop-emoji">🖨️</div>
-          <div id="prop-printer-lv" class="prop-label">3Dプリンタ Lv.1</div>
-        </div>
-        <div class="prop-card">
-          <div class="prop-emoji">🎹</div>
-          <div id="prop-dtm-lv" class="prop-label">DTM卓 Lv.1</div>
-        </div>
-        <div class="prop-card">
-          <div class="prop-emoji">🖥️</div>
-          <div id="prop-gpu-lv" class="prop-label">GPU鯖 Lv.1</div>
-        </div>
+    <!-- Middle Open Vista: Shows off the 3D Sunset Plaza + Speech Bubble + Score Pill! -->
+    <div class="speech-strip">
+      <div id="diorama-speech" class="speech-bubble-3d">
+        🧑‍💻「3D特設ヤード準備完了！今日はどんな神ゲー（または化け物MOD）をPalcaDOPAに放流しようかな…！」
       </div>
-
-      <div class="diorama-zone">
-        <div class="dev-desk-unit">
-          <span id="dev-avatar" class="dev-avatar" title="あなた（開発者）">🧑‍💻</span>
-          <div id="diorama-ai-core" class="ai-core-orb" title="共同制作AIコア">
-            <span id="diorama-ai-icon" style="font-size:1.45rem;">⚡</span>
-            <span id="diorama-ai-name" style="font-family:var(--font-pixel); font-size:0.65rem; color:#ffe57f;">SONNET</span>
-          </div>
-        </div>
-        <div id="diorama-speech" class="speech-ticker">
-          「さて、今日はどんな神ゲーをPalcaDOPAの平原に放流しようかな…！」
-        </div>
+      <div id="cartridge-box" class="yard-score-pill">
+        <div id="cartridge-label" style="font-size:0.68rem; color:#dfd9ff; font-weight:800;">ヤード山積みスコア</div>
+        <div id="cartridge-score" style="font-family:var(--font-pixel); font-size:1.25rem; color:#ffd60a; font-weight:900;">0</div>
       </div>
+    </div>
 
-      <div id="cartridge-box" class="cartridge-target">
-        <div id="cartridge-label" style="font-size:0.7rem; color:#c4bfe6; font-weight:800;">待機中カートリッジ</div>
-        <div id="cartridge-score" class="cartridge-score-num">0</div>
-      </div>
-    </section>
-
-    <!-- Dynamic Interactive Game Stage -->
+    <!-- Bottom / Adaptive Floating Stage Panel -->
     <main id="stage-panel" class="stage-panel"></main>
   </div>
 
-  <!-- Modal Backdrop (Upgrades / Idea Book / Ranking) -->
+  <!-- Modal Backdrop -->
   <div id="modal-backdrop" class="modal-backdrop">
     <div id="modal-content" class="modal-card"></div>
   </div>
 
-  <!-- Scripts (Classic script tags so file://, GitHub Pages, and Palcade iframe all work 100%!) -->
+  <!-- Game Scripts -->
   <script src="./js/data.js"></script>
   <script src="./js/audio.js"></script>
+  <script src="./js/world3d.js"></script>
   <script src="./js/fx.js"></script>
   <script src="./js/app.js"></script>
 </body>
